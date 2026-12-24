@@ -555,6 +555,23 @@ func TestMediaFiles(t *testing.T) {
 	wantOrdinary404(t, h, "GET", "/media/nope")
 }
 
+func TestMediaFolderRedirect(t *testing.T) {
+	h := newMediaRoutes(t, true)
+	for target, loc := range map[string]string{"/media/idents": "/media/idents/", "/media/sync?x=1": "/media/sync/?x=1"} {
+		w := do(h, "GET", target)
+		if w.Code != 301 || w.Header().Get("Location") != loc ||
+			w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("X-Robots-Tag") != "noindex" {
+			t.Errorf("%s: %d %v", target, w.Code, w.Header())
+		}
+	}
+	for _, target := range []string{"/software", "/mediation"} {
+		w := do(h, "GET", target)
+		if w.Code != 301 || w.Header().Get("Cache-Control") != "" || w.Header().Get("X-Robots-Tag") != "" {
+			t.Errorf("%s: %d %v", target, w.Code, w.Header())
+		}
+	}
+}
+
 func TestMediaAPIUnavailable(t *testing.T) {
 	h := newMediaRoutes(t, true)
 	const body = `{"error":{"code":"unavailable","message":"The video service isn't available."}}`

@@ -193,6 +193,11 @@ func (s *static) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if folder != "" && isRead(r) {
 		if loc, ok := folderRedirect(folder, r.URL.RawQuery); ok {
 			w.Header().Set("Location", loc)
+			if strings.HasPrefix(folder, "media/") {
+				// Browsers remember a 301, even once the section is switched off.
+				w.Header().Set("Cache-Control", "no-store")
+				w.Header().Set("X-Robots-Tag", "noindex")
+			}
 			w.WriteHeader(http.StatusMovedPermanently)
 			return
 		}
