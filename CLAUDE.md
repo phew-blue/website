@@ -25,7 +25,9 @@ npm run sync:brand     # re-vendor it from the sibling ../brand checkout
 npm run og             # regenerate public/og-image.png (needs a build first)
 ```
 
-There is no test suite — CI gates on `npm run astro check` and the Docker build.
+`frontend/test/baseline.json` records what every page says: titles, social tags, structured data, text, links and image descriptions. `pnpm test` in `frontend/` fails when the build in `frontend/out` says something else. After changing content on purpose, build, look at the pages, then refresh it: `node frontend/scripts/site-snapshot.mjs <address of that build> --out frontend/test/baseline.json`.
+
+There is no test suite for the Astro site — CI gates on `npm run astro check` and the Docker build.
 
 ## Key Directories
 

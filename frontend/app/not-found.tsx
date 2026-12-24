@@ -1,9 +1,8 @@
-import type { Metadata } from "next"
-
 import { Navigation } from "@/components/Navigation"
+import { pageMeta } from "@/lib/seo"
 import styles from "./not-found.module.css"
 
-export const metadata: Metadata = { title: "404 — phew.blue" }
+export const metadata = pageMeta({ title: "404 — phew.blue", path: "/404/" })
 
 export default function NotFound() {
   return (

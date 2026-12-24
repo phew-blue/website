@@ -75,9 +75,11 @@ export async function responsive(file: string, widths: number[]): Promise<Respon
   }
 
   const id = hash(source, `webp ${QUALITY}`)
+  // Both sides given: with the width alone, sharp squeezes the picture a
+  // fraction of a pixel to land on a whole height.
   const resize = (w: number) =>
     write(`${name}-${w}-${id}.webp`, tmp =>
-      sharp(source).autoOrient().resize(w).webp({ quality: QUALITY }).toFile(tmp))
+      sharp(source).autoOrient().resize(w, Math.round((height * w) / width)).webp({ quality: QUALITY }).toFile(tmp))
 
   const wanted = [...new Set(widths.map(w => Math.min(w, width)))]
   const srcSet = await Promise.all(wanted.map(async w => `${await resize(w)} ${w}w`))

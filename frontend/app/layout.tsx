@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next"
 import localFont from "next/font/local"
 
-import { personalInfo } from "@/lib/personal"
+import { personJsonLd, SITE } from "@/lib/seo"
 import "./globals.css"
 
 // Geist (the brand's type) is vendored in assets/fonts and emitted with the
@@ -23,10 +23,9 @@ const geistMono = localFont({
   preload: false,
 })
 
+// The rest is each page's own: pageMeta in lib/seo.ts.
 export const metadata: Metadata = {
-  metadataBase: new URL("https://phew.blue"),
-  title: `phew.blue — ${personalInfo.name} · Broadcast Technology & Software`,
-  description: personalInfo.professionalDescription,
+  metadataBase: new URL(SITE),
   icons: { icon: { url: "/favicon.svg", type: "image/svg+xml" } },
 }
 
@@ -42,6 +41,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     // No data-scheme: the visitor's device decides, in CSS, so no script is needed.
     <html lang="en" data-theme="phewblue" className={`${geistSans.variable} ${geistMono.variable}`}>
       <body>
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: personJsonLd() }} />
         <a className="skip-link" href="#main-content">Skip to content</a>
         {children}
       </body>

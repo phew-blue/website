@@ -1,0 +1,906 @@
+{
+  "pages": {
+    "/": {
+      "status": 200,
+      "title": "phew.blue — Robert Sumner · Broadcast Technology & Software",
+      "description": "VT & Edit Guarantee specialising in Outside Broadcast productions and post-production workflows. Experience with major broadcasters and broadcast technology.",
+      "canonical": "https://phew.blue/",
+      "tags": {
+        "og:site_name": "phew.blue",
+        "og:title": "phew.blue — Robert Sumner · Broadcast Technology & Software",
+        "og:description": "VT & Edit Guarantee specialising in Outside Broadcast productions and post-production workflows. Experience with major broadcasters and broadcast technology.",
+        "og:type": "website",
+        "og:url": "https://phew.blue/",
+        "og:image": "https://phew.blue/og-image.png",
+        "og:image:width": "1200",
+        "og:image:height": "630",
+        "og:image:alt": "Robert Sumner — VT & Edit Guarantee",
+        "twitter:card": "summary_large_image",
+        "twitter:image": "https://phew.blue/og-image.png"
+      },
+      "jsonLd": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Person",
+          "name": "Robert Sumner",
+          "url": "https://phew.blue/",
+          "jobTitle": "VT & Edit Guarantee",
+          "email": "mailto:rob@phew.blue",
+          "description": "VT & Edit Guarantee specialising in Outside Broadcast productions and post-production workflows. Experience with major broadcasters and broadcast technology.",
+          "sameAs": [
+            "https://www.linkedin.com/in/robert-sumner-91672661/",
+            "https://github.com/phew-blue"
+          ],
+          "address": {
+            "@type": "PostalAddress",
+            "addressCountry": "UK"
+          },
+          "areaServed": [
+            "United Kingdom",
+            "Europe"
+          ],
+          "knowsAbout": [
+            "EVS XT3/XT-VIA",
+            "LSM-VIA",
+            "XTAccess",
+            "IPDirector",
+            "Avid Media Composer",
+            "Adobe Premiere Pro",
+            "DaVinci Resolve",
+            "Sony MVS",
+            "GV Kahuna",
+            "Broadcast Technology",
+            "Outside Broadcast",
+            "Post Production",
+            "Workflow Design",
+            "UHD/HDR Production",
+            "IP Workflows",
+            "ST 2110",
+            "EVS Systems Deployment and Configuration",
+            "Team Leadership",
+            "Broadcast Compliance"
+          ]
+        }
+      ],
+      "text": "RobertSumner—BroadcastTechnology&SoftwareOpenSourceViewdetailsscanScanbarcodesintonamedjobs,thenexporttheresults.wallpaper-infoDrawsasystem-infopanelontoyourWindowswallpaper.Specs,ratherthanliveusage.xeebra-ctrlOneplacetomonitorandconfigureyourXEEBRAmachines.LatestViewallInstallingXsquareSuitev3.5.8onWindows11Jun2026GetinTouchEmailrob@phew.blueinLinkedInRobertSumner",
+      "links": [
+        {
+          "href": "#main-content",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/software",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/blog",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/#contact",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/software",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/software/scan",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/software/wallpaper-info",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/software/xeebra-ctrl",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/blog",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/blog/xsquare-suite-v3-5-8-win-11",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "mailto:rob@phew.blue",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "https://www.linkedin.com/in/robert-sumner-91672661/",
+          "target": "_blank",
+          "rel": "noopener"
+        }
+      ],
+      "images": [
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    "/blog/": {
+      "status": 200,
+      "title": "Blog — phew.blue",
+      "description": "Field notes from the homelab and broadcast kit — mostly the things that went wrong.",
+      "canonical": "https://phew.blue/blog/",
+      "tags": {
+        "og:site_name": "phew.blue",
+        "og:title": "Blog — phew.blue",
+        "og:description": "Field notes from the homelab and broadcast kit — mostly the things that went wrong.",
+        "og:type": "website",
+        "og:url": "https://phew.blue/blog/",
+        "og:image": "https://phew.blue/og-image.png",
+        "og:image:width": "1200",
+        "og:image:height": "630",
+        "og:image:alt": "Robert Sumner — VT & Edit Guarantee",
+        "twitter:card": "summary_large_image",
+        "twitter:image": "https://phew.blue/og-image.png"
+      },
+      "jsonLd": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Person",
+          "name": "Robert Sumner",
+          "url": "https://phew.blue/",
+          "jobTitle": "VT & Edit Guarantee",
+          "email": "mailto:rob@phew.blue",
+          "description": "VT & Edit Guarantee specialising in Outside Broadcast productions and post-production workflows. Experience with major broadcasters and broadcast technology.",
+          "sameAs": [
+            "https://www.linkedin.com/in/robert-sumner-91672661/",
+            "https://github.com/phew-blue"
+          ],
+          "address": {
+            "@type": "PostalAddress",
+            "addressCountry": "UK"
+          },
+          "areaServed": [
+            "United Kingdom",
+            "Europe"
+          ],
+          "knowsAbout": [
+            "EVS XT3/XT-VIA",
+            "LSM-VIA",
+            "XTAccess",
+            "IPDirector",
+            "Avid Media Composer",
+            "Adobe Premiere Pro",
+            "DaVinci Resolve",
+            "Sony MVS",
+            "GV Kahuna",
+            "Broadcast Technology",
+            "Outside Broadcast",
+            "Post Production",
+            "Workflow Design",
+            "UHD/HDR Production",
+            "IP Workflows",
+            "ST 2110",
+            "EVS Systems Deployment and Configuration",
+            "Team Leadership",
+            "Broadcast Compliance"
+          ]
+        }
+      ],
+      "text": "NotesFieldnotesfromthehomelabandbroadcastkit—mostlythethingsthatwentwrong.LatestInstallingXsquareSuitev3.5.8onWindows11FourfixesforinstallingEVSXsquareSuite3.5.8onWindows11:SQLServer2019inplaceofthebundled2005,.NET3.5,theSNMPfeature,andabogusdisk-spacewarning.EVSXsquareWindows11SQLServer.NETSNMPBroadcast24June2026",
+      "links": [
+        {
+          "href": "#main-content",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/software",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/blog",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/#contact",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/blog/xsquare-suite-v3-5-8-win-11",
+          "target": null,
+          "rel": null
+        }
+      ],
+      "images": []
+    },
+    "/blog/xsquare-suite-v3-5-8-win-11/": {
+      "status": 200,
+      "title": "Installing Xsquare Suite v3.5.8 on Windows 11 — phew.blue",
+      "description": "Four fixes for installing EVS Xsquare Suite 3.5.8 on Windows 11: SQL Server 2019 in place of the bundled 2005, .NET 3.5, the SNMP feature, and a bogus disk-space warning.",
+      "canonical": "https://phew.blue/blog/xsquare-suite-v3-5-8-win-11/",
+      "tags": {
+        "og:site_name": "phew.blue",
+        "og:title": "Installing Xsquare Suite v3.5.8 on Windows 11 — phew.blue",
+        "og:description": "Four fixes for installing EVS Xsquare Suite 3.5.8 on Windows 11: SQL Server 2019 in place of the bundled 2005, .NET 3.5, the SNMP feature, and a bogus disk-space warning.",
+        "og:type": "article",
+        "og:url": "https://phew.blue/blog/xsquare-suite-v3-5-8-win-11/",
+        "og:image": "https://phew.blue/og-image.png",
+        "og:image:width": "1200",
+        "og:image:height": "630",
+        "og:image:alt": "Robert Sumner — VT & Edit Guarantee",
+        "twitter:card": "summary_large_image",
+        "twitter:image": "https://phew.blue/og-image.png"
+      },
+      "jsonLd": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Person",
+          "name": "Robert Sumner",
+          "url": "https://phew.blue/",
+          "jobTitle": "VT & Edit Guarantee",
+          "email": "mailto:rob@phew.blue",
+          "description": "VT & Edit Guarantee specialising in Outside Broadcast productions and post-production workflows. Experience with major broadcasters and broadcast technology.",
+          "sameAs": [
+            "https://www.linkedin.com/in/robert-sumner-91672661/",
+            "https://github.com/phew-blue"
+          ],
+          "address": {
+            "@type": "PostalAddress",
+            "addressCountry": "UK"
+          },
+          "areaServed": [
+            "United Kingdom",
+            "Europe"
+          ],
+          "knowsAbout": [
+            "EVS XT3/XT-VIA",
+            "LSM-VIA",
+            "XTAccess",
+            "IPDirector",
+            "Avid Media Composer",
+            "Adobe Premiere Pro",
+            "DaVinci Resolve",
+            "Sony MVS",
+            "GV Kahuna",
+            "Broadcast Technology",
+            "Outside Broadcast",
+            "Post Production",
+            "Workflow Design",
+            "UHD/HDR Production",
+            "IP Workflows",
+            "ST 2110",
+            "EVS Systems Deployment and Configuration",
+            "Team Leadership",
+            "Broadcast Compliance"
+          ]
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "BlogPosting",
+          "headline": "Installing Xsquare Suite v3.5.8 on Windows 11",
+          "description": "Four fixes for installing EVS Xsquare Suite 3.5.8 on Windows 11: SQL Server 2019 in place of the bundled 2005, .NET 3.5, the SNMP feature, and a bogus disk-space warning.",
+          "datePublished": "2026-06-24",
+          "keywords": [
+            "EVS",
+            "Xsquare",
+            "Windows 11",
+            "SQL Server",
+            ".NET",
+            "SNMP",
+            "Broadcast"
+          ],
+          "url": "https://phew.blue/blog/xsquare-suite-v3-5-8-win-11/",
+          "mainEntityOfPage": {
+            "@type": "WebPage",
+            "@id": "https://phew.blue/blog/xsquare-suite-v3-5-8-win-11/"
+          },
+          "author": {
+            "@type": "Person",
+            "name": "Robert Sumner",
+            "url": "https://phew.blue/"
+          }
+        }
+      ],
+      "text": "←BlogInstallingXsquareSuitev3.5.8onWindows11FourfixesforinstallingEVSXsquareSuite3.5.8onWindows11:SQLServer2019inplaceofthebundled2005,.NET3.5,theSNMPfeature,andabogusdisk-spacewarning.24June2026EVSXsquareWindows11SQLServer.NETSNMPBroadcastTL;DRFourthingsbreakinstallingXsquareSuite3.5.8onWindows11.RunallofthisinanelevatedPowerShellfirst,thenrunthesuiteinstaller.#1.SQLServer2005won'tinstall—installSQL2019ExpressinitsplaceInvoke-WebRequest\"https://go.microsoft.com/fwlink/?linkid=866658\"-OutFileSQL2019-SSEI-Expr.exe.\\SQL2019-SSEI-Expr.exe/ACTION=Download/MEDIATYPE=Core/MEDIAPATH=C:\\Temp\\sql/QUIETC:\\Temp\\sql\\SQLEXPR_x64_ENU.exe/q/x:C:\\Temp\\sql\\setupC:\\Temp\\sql\\setup\\SETUP.EXE/QUIET/ACTION=Install/FEATURES=SQLENGINE`/INSTANCENAME=MSSQLSERVER/SECURITYMODE=SQL/SAPWD=...`/SQLSYSADMINACCOUNTS=\"BUILTIN\\Administrators\"`/TCPENABLED=1/SQLCOLLATION=Latin1_General_CI_AS/IACCEPTSQLSERVERLICENSETERMSsqlcmd-Slocalhost-E-Q\"ALTERLOGINsaWITHCHECK_POLICY=OFF;ALTERLOGINsaWITHPASSWORD=N'evs';\"#2.Xsquareneeds.NET2.0—enable.NET3.5Enable-WindowsOptionalFeature-Online-FeatureNameNetFx3-All#3.SNMPcomponentneedstheSNMPserviceAdd-WindowsCapability-Online-Name\"SNMP.Client~~~~0.0.1.0\"ThenrunXsquareSuiteInstaller_Setup_3.5.8.0.exe.Duringdatabasecreationyou’llget“notenoughdiskspace”warnings—ignorethem,they’reaSQLExpresssize-capfalsealarm.1.SQLServer2005won’tinstallThesuitebundlesSQLServer2005Express,whichwon’tinstallonWindows11.Fix:installSQLServer2019Expressfirst(XsquareSuite4.17shipswithSQLServer2019,soit’ssupported),matchingwhatEVS_SQL_Express_Install.iniexpects:adefaultinstance,mixed-modeauth,Latin1_General_CI_AScollation.InanelevatedPowerShell:#downloadtheSQLServer2019ExpressinstallerInvoke-WebRequest\"https://go.microsoft.com/fwlink/?linkid=866658\"-OutFileSQL2019-SSEI-Expr.exe#pullthefullofflinemedia(producesSQLEXPR_x64_ENU.exe).\\SQL2019-SSEI-Expr.exe/ACTION=Download/MEDIATYPE=Core/MEDIAPATH=C:\\Temp\\sql/QUIET#extractthemediaC:\\Temp\\sql\\SQLEXPR_x64_ENU.exe/q/x:C:\\Temp\\sql\\setup#install:defaultinstance,mixed-modeauth,matchingcollationC:\\Temp\\sql\\setup\\SETUP.EXE/QUIET/ACTION=Install/FEATURES=SQLENGINE`/INSTANCENAME=MSSQLSERVER/SECURITYMODE=SQL/SAPWD=...`/SQLSYSADMINACCOUNTS=\"BUILTIN\\Administrators\"`/TCPENABLED=1/SQLCOLLATION=Latin1_General_CI_AS/IACCEPTSQLSERVERLICENSETERMSThebootstrapperconnectsassawiththepasswordevs,sosetthat.It’stooshortforthedefaultpasswordpolicy,soturnthepolicyoffforthelogin.RunitwithsqlcmdusingWindowsauth(thelocaladminisaSQLsysadmin):sqlcmd-Slocalhost-E-Q\"ALTERLOGINsaWITHCHECK_POLICY=OFF;ALTERLOGINsaWITHPASSWORD=N'evs';\"“NotenoughfreediskspaceinSQLServer’sDatafolder”Duringdatabasecreation:ErrorwhileprocessingDBoperations:setting'NC'database'sinitialsize.NotenoughfreediskspaceinSQLServer'sDatafolder?Fix:dismissit.Thedatabasesarecreatedat8MBwithautogrow,whichisplentyforconfigandmetadata.(Ifyou’deverhitthecap,DeveloperEditionhasno10GBlimit—butforXsquare’sdatabasesyouwon’t.)2..NETFramework2.0notfoundTheXsquarecomponentneeds.NET2.0,whichlivesin.NET3.5.OnacleanWindows11thatfeatureisDisabledWithPayloadRemoved:.NetFramework2.0notfound.Pleasefirstinstallitandtryagain.Fix:inanelevatedPowerShell:Enable-WindowsOptionalFeature-Online-FeatureNameNetFx3-AllOrintheGUI:ControlPanel→TurnWindowsfeaturesonoroff→tick.NETFramework3.5(includes.NET2.0and3.0).3.SNMPsetupfailsTheCommonSNMPAgentenablestheWindowsSNMPfeaturewithpkgmgr.exe,whichwasremovedfromWindows11,sotheinstallerstopswith:PleasefirstenableSNMPinWindowscomponentandrunCommonSNMPAgentsetupagain.Fix:SNMPisnowaFeature-on-Demand.InanelevatedPowerShell:Add-WindowsCapability-Online-Name\"SNMP.Client~~~~0.0.1.0\"OrintheGUI:Settings→Optionalfeatures→Addanoptionalfeature→SimpleNetworkManagementProtocol(SNMP).Thenre-runthesuite.",
+      "links": [
+        {
+          "href": "#main-content",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/software",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/blog",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/#contact",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/blog",
+          "target": null,
+          "rel": null
+        }
+      ],
+      "images": []
+    },
+    "/software/": {
+      "status": 200,
+      "title": "Software — phew.blue",
+      "description": "Open-source tools built for broadcast production and homelab infrastructure.",
+      "canonical": "https://phew.blue/software/",
+      "tags": {
+        "og:site_name": "phew.blue",
+        "og:title": "Software — phew.blue",
+        "og:description": "Open-source tools built for broadcast production and homelab infrastructure.",
+        "og:type": "website",
+        "og:url": "https://phew.blue/software/",
+        "og:image": "https://phew.blue/og-image.png",
+        "og:image:width": "1200",
+        "og:image:height": "630",
+        "og:image:alt": "Robert Sumner — VT & Edit Guarantee",
+        "twitter:card": "summary_large_image",
+        "twitter:image": "https://phew.blue/og-image.png"
+      },
+      "jsonLd": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Person",
+          "name": "Robert Sumner",
+          "url": "https://phew.blue/",
+          "jobTitle": "VT & Edit Guarantee",
+          "email": "mailto:rob@phew.blue",
+          "description": "VT & Edit Guarantee specialising in Outside Broadcast productions and post-production workflows. Experience with major broadcasters and broadcast technology.",
+          "sameAs": [
+            "https://www.linkedin.com/in/robert-sumner-91672661/",
+            "https://github.com/phew-blue"
+          ],
+          "address": {
+            "@type": "PostalAddress",
+            "addressCountry": "UK"
+          },
+          "areaServed": [
+            "United Kingdom",
+            "Europe"
+          ],
+          "knowsAbout": [
+            "EVS XT3/XT-VIA",
+            "LSM-VIA",
+            "XTAccess",
+            "IPDirector",
+            "Avid Media Composer",
+            "Adobe Premiere Pro",
+            "DaVinci Resolve",
+            "Sony MVS",
+            "GV Kahuna",
+            "Broadcast Technology",
+            "Outside Broadcast",
+            "Post Production",
+            "Workflow Design",
+            "UHD/HDR Production",
+            "IP Workflows",
+            "ST 2110",
+            "EVS Systems Deployment and Configuration",
+            "Team Leadership",
+            "Broadcast Compliance"
+          ]
+        }
+      ],
+      "text": "OpenSourceProjectsToolsbuiltforbroadcastproductionandhomelabinfrastructure.Featuredwallpaper-infoDrawsasystem-infopanelontoyourWindowswallpaper.Specs,ratherthanliveusage.GoWindowsDesktopAlsoscanScanbarcodesintonamedjobs,thenexporttheresults.GoNext.jsPostgreSQLOIDCxeebra-ctrlOneplacetomonitorandconfigureyourXEEBRAmachines.TypeScriptGoBroadcast",
+      "links": [
+        {
+          "href": "#main-content",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/software",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/blog",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/#contact",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/software/wallpaper-info",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/software/scan",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/software/xeebra-ctrl",
+          "target": null,
+          "rel": null
+        }
+      ],
+      "images": [
+        "",
+        "",
+        ""
+      ]
+    },
+    "/software/scan/": {
+      "status": 200,
+      "title": "scan — phew.blue",
+      "description": "Scan barcodes into named jobs, then export the results.",
+      "canonical": "https://phew.blue/software/scan/",
+      "tags": {
+        "og:site_name": "phew.blue",
+        "og:title": "scan — phew.blue",
+        "og:description": "Scan barcodes into named jobs, then export the results.",
+        "og:type": "website",
+        "og:url": "https://phew.blue/software/scan/",
+        "og:image": "https://phew.blue/og-image.png",
+        "og:image:width": "1200",
+        "og:image:height": "630",
+        "og:image:alt": "Robert Sumner — VT & Edit Guarantee",
+        "twitter:card": "summary_large_image",
+        "twitter:image": "https://phew.blue/og-image.png"
+      },
+      "jsonLd": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Person",
+          "name": "Robert Sumner",
+          "url": "https://phew.blue/",
+          "jobTitle": "VT & Edit Guarantee",
+          "email": "mailto:rob@phew.blue",
+          "description": "VT & Edit Guarantee specialising in Outside Broadcast productions and post-production workflows. Experience with major broadcasters and broadcast technology.",
+          "sameAs": [
+            "https://www.linkedin.com/in/robert-sumner-91672661/",
+            "https://github.com/phew-blue"
+          ],
+          "address": {
+            "@type": "PostalAddress",
+            "addressCountry": "UK"
+          },
+          "areaServed": [
+            "United Kingdom",
+            "Europe"
+          ],
+          "knowsAbout": [
+            "EVS XT3/XT-VIA",
+            "LSM-VIA",
+            "XTAccess",
+            "IPDirector",
+            "Avid Media Composer",
+            "Adobe Premiere Pro",
+            "DaVinci Resolve",
+            "Sony MVS",
+            "GV Kahuna",
+            "Broadcast Technology",
+            "Outside Broadcast",
+            "Post Production",
+            "Workflow Design",
+            "UHD/HDR Production",
+            "IP Workflows",
+            "ST 2110",
+            "EVS Systems Deployment and Configuration",
+            "Team Leadership",
+            "Broadcast Compliance"
+          ]
+        }
+      ],
+      "text": "←SoftwarescanScanbarcodesintonamedjobs,thenexporttheresults.GoNext.jsPostgreSQLOIDCGitHub↗Barcodescanningforjobtracking.Youcreateanamedjob,scanbarcodesintoit,andexportthecollectedresultswhenthejobisfinished.WhatitdoesEachjobcanhaveitsownregexpatterns,soajobexpectingonekindoflabelwillrejectbarcodesthatdon’tmatch.Ifajobhasnopatternsset,itacceptseverything.Therearetwowaystogetbarcodesin.Thebrowsercanscanthroughadevicecameraandbeepsoneachsuccessfulread,whichmeansaphoneworksasascanner.AUSBHIDscannerisalsosupported,arrivingaskeyboardinput.AuthenticationisOIDC,soitworkswithanyprovider—itrunsagainstAutheliahere.There’salsoanoptionalaccesspasswordinfrontoftheOIDClogin,rate-limitedperIP,ifyou’dlikeanadditionallayer.The/metricsendpointexposesscanandjobcountersalongsideauthfailurealerting.RunningitIt’sasinglebinarythatservestheNext.jsfrontendasstaticfiles,sothere’snoseparatewebservertorunalongsideit.PostgreSQLisrequired,andmigrationsrunatstartup.ThecomposefilebringsupPostgresandtheapptogether,whichistheeasiestwaytotryit.Ajobwithsixscannedcodes,eachcheckedagainstthejobpattern,andtheoutputreadytocopyInstallDockerdockerpullghcr.io/phew-blue/scan:latestComposedockercomposeup-d",
+      "links": [
+        {
+          "href": "#main-content",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/software",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/blog",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/#contact",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/software",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "https://github.com/phew-blue/scan",
+          "target": "_blank",
+          "rel": "noopener"
+        }
+      ],
+      "images": [
+        "",
+        "A job with six scanned codes, each checked against the job pattern, and the output ready to copy"
+      ]
+    },
+    "/software/wallpaper-info/": {
+      "status": 200,
+      "title": "wallpaper-info — phew.blue",
+      "description": "Draws a system-info panel onto your Windows wallpaper. Specs, rather than live usage.",
+      "canonical": "https://phew.blue/software/wallpaper-info/",
+      "tags": {
+        "og:site_name": "phew.blue",
+        "og:title": "wallpaper-info — phew.blue",
+        "og:description": "Draws a system-info panel onto your Windows wallpaper. Specs, rather than live usage.",
+        "og:type": "website",
+        "og:url": "https://phew.blue/software/wallpaper-info/",
+        "og:image": "https://phew.blue/og-image.png",
+        "og:image:width": "1200",
+        "og:image:height": "630",
+        "og:image:alt": "Robert Sumner — VT & Edit Guarantee",
+        "twitter:card": "summary_large_image",
+        "twitter:image": "https://phew.blue/og-image.png"
+      },
+      "jsonLd": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Person",
+          "name": "Robert Sumner",
+          "url": "https://phew.blue/",
+          "jobTitle": "VT & Edit Guarantee",
+          "email": "mailto:rob@phew.blue",
+          "description": "VT & Edit Guarantee specialising in Outside Broadcast productions and post-production workflows. Experience with major broadcasters and broadcast technology.",
+          "sameAs": [
+            "https://www.linkedin.com/in/robert-sumner-91672661/",
+            "https://github.com/phew-blue"
+          ],
+          "address": {
+            "@type": "PostalAddress",
+            "addressCountry": "UK"
+          },
+          "areaServed": [
+            "United Kingdom",
+            "Europe"
+          ],
+          "knowsAbout": [
+            "EVS XT3/XT-VIA",
+            "LSM-VIA",
+            "XTAccess",
+            "IPDirector",
+            "Avid Media Composer",
+            "Adobe Premiere Pro",
+            "DaVinci Resolve",
+            "Sony MVS",
+            "GV Kahuna",
+            "Broadcast Technology",
+            "Outside Broadcast",
+            "Post Production",
+            "Workflow Design",
+            "UHD/HDR Production",
+            "IP Workflows",
+            "ST 2110",
+            "EVS Systems Deployment and Configuration",
+            "Team Leadership",
+            "Broadcast Compliance"
+          ]
+        }
+      ],
+      "text": "←Softwarewallpaper-infoDrawsasystem-infopanelontoyourWindowswallpaper.Specs,ratherthanliveusage.GoWindowsDesktopGitHub↗Drawsasmallsystem-infopanelontoabackgroundimageandsetstheresultastheWindowsdesktopwallpaper.Itreportswhatthemachineisratherthanwhatit’sdoingatthemoment,sotherearenousagegraphstowatch.Whatitshowsuser@host,OS,uptime,CPUmodelandcorecount,totalRAM,totaldisk,theLANIPforeachadapter,andtheWANIP.Youcanchoosewhichrowsappearandwhichcornertheysitin,withbottom-rightasthedefault.Anoptionalcentredlabelisalsoavailable,defaultingtothehostname.HowitrunsIt’sasinglebinarywithnoassetstoshipalongsideit.Thefontistakenfromthesystem—OpenSanswhereit’sinstalled,otherwiseSegoeUI—andifnobackgroundisgivenitusesyourcurrentwallpaper.Runningitwith--traykeepsitresidentwithatrayiconforrefreshing,switchingpresets,checkingforupdatesandopeningtheconfig.Ifthetraycan’tstart,itfallsbacktoaheadlessrefreshloopsothedesktopstillgetspainted.PresetsApresetbundlescolours,font,labelrule,panellayoutandmatchingbackgroundimages,andpresetsarepublishedwitheachrelease../wallpaper-info.exe--list-presets./wallpaper-info.exe--presetmonoApresetonlyfillsinsettingsyouhaven’tsetyourself.Precedencerunsfromdefaults,topreset,toconfigfile,toexplicitflags,soamachineyou’vetunedbyhandkeepsitsownsettings.InstallingTheinstallerisper-useranddoesn’tneedadminrights.ItaddsanAdd/RemoveProgramsentryandaStartupentrythatruns--tray.TheinfopanelrenderedontoaPhewBluepresetbackground—hostnamecentred,specsbottom-right",
+      "links": [
+        {
+          "href": "#main-content",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/software",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/blog",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/#contact",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/software",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "https://github.com/phew-blue/wallpaper-info",
+          "target": "_blank",
+          "rel": "noopener"
+        }
+      ],
+      "images": [
+        "",
+        "The info panel rendered onto a Phew Blue preset background — hostname centred, specs bottom-right"
+      ]
+    },
+    "/software/xeebra-ctrl/": {
+      "status": 200,
+      "title": "xeebra-ctrl — phew.blue",
+      "description": "One place to monitor and configure your XEEBRA machines.",
+      "canonical": "https://phew.blue/software/xeebra-ctrl/",
+      "tags": {
+        "og:site_name": "phew.blue",
+        "og:title": "xeebra-ctrl — phew.blue",
+        "og:description": "One place to monitor and configure your XEEBRA machines.",
+        "og:type": "website",
+        "og:url": "https://phew.blue/software/xeebra-ctrl/",
+        "og:image": "https://phew.blue/og-image.png",
+        "og:image:width": "1200",
+        "og:image:height": "630",
+        "og:image:alt": "Robert Sumner — VT & Edit Guarantee",
+        "twitter:card": "summary_large_image",
+        "twitter:image": "https://phew.blue/og-image.png"
+      },
+      "jsonLd": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Person",
+          "name": "Robert Sumner",
+          "url": "https://phew.blue/",
+          "jobTitle": "VT & Edit Guarantee",
+          "email": "mailto:rob@phew.blue",
+          "description": "VT & Edit Guarantee specialising in Outside Broadcast productions and post-production workflows. Experience with major broadcasters and broadcast technology.",
+          "sameAs": [
+            "https://www.linkedin.com/in/robert-sumner-91672661/",
+            "https://github.com/phew-blue"
+          ],
+          "address": {
+            "@type": "PostalAddress",
+            "addressCountry": "UK"
+          },
+          "areaServed": [
+            "United Kingdom",
+            "Europe"
+          ],
+          "knowsAbout": [
+            "EVS XT3/XT-VIA",
+            "LSM-VIA",
+            "XTAccess",
+            "IPDirector",
+            "Avid Media Composer",
+            "Adobe Premiere Pro",
+            "DaVinci Resolve",
+            "Sony MVS",
+            "GV Kahuna",
+            "Broadcast Technology",
+            "Outside Broadcast",
+            "Post Production",
+            "Workflow Design",
+            "UHD/HDR Production",
+            "IP Workflows",
+            "ST 2110",
+            "EVS Systems Deployment and Configuration",
+            "Team Leadership",
+            "Broadcast Compliance"
+          ]
+        }
+      ],
+      "text": "←Softwarexeebra-ctrlOneplacetomonitorandconfigureyourXEEBRAmachines.TypeScriptGoBroadcastGitHub↗EVSXeebraisthemulti-camerareviewsystemofficialsuseforVAR.Onceavenuerunsseveralofthem,managingeachthroughitsownbrowsertabgetstedious,whichiswherethiscamefrom.WhatitdoesItbringsthewholefleetintoonewindow:monitoringtilesforeverysource,thesettingsyou’dotherwisereachdevicebydevice,andashutdownthatworksthroughtheroominorderattheendoftheday.Eachunitisreachedthroughtworoutes.TheclusterRESTAPIsitsbehindhaproxy,andtheplatform-consolehasitsownendpoint—worthkeepingseparate,becausetheplatform-consolestaysreachablewhenhaproxyordockerisn’t.ShuttingaserverdownandrestartingithappensoverSSH.Themonitoringgridrearrangesitselftosuitsplit-vieworientation.EachtilekeepsthelastgoodSDIframe,soabriefsignaldropshowsthepreviousframeratherthangoingblack.Healthchecksraisealertsinthesidebar.There’sgroupandservermanagementforvenuesrunningseveralunits,alongwithametricstab,andtheinterfaceremembersitsstatebetweensessions.RunningitAWindowsinstallerisattachedtoeachrelease.Thewebfrontendisembeddedinthebinary,sothere’snothingelsetoinstallandnoseparateservertokeeprunning.TwoXeebraunitssidebyside,eachshowingitsfullgridofliveSDIsources,withthefleetlisteddowntheleftThesametwounitsstackedoneabovetheother,themonitoringgridreflowingtofullwidthineachpaneThemetricstab—servicehealthfortwenty-onecheckswithtwocriticalfailures,aboveatableofSDIsignalstatusTheconfigurationtab—serverdetailsandmaintenanceactions,withvideoformatandper-recorderSDIsettingsbelow",
+      "links": [
+        {
+          "href": "#main-content",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/software",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/blog",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/#contact",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/software",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "https://github.com/phew-blue/xeebra-ctrl",
+          "target": "_blank",
+          "rel": "noopener"
+        }
+      ],
+      "images": [
+        "",
+        "Two Xeebra units side by side, each showing its full grid of live SDI sources, with the fleet listed down the left",
+        "The same two units stacked one above the other, the monitoring grid reflowing to full width in each pane",
+        "The metrics tab — service health for twenty-one checks with two critical failures, above a table of SDI signal status",
+        "The configuration tab — server details and maintenance actions, with video format and per-recorder SDI settings below"
+      ]
+    },
+    "/nope": {
+      "status": 404,
+      "title": "404 — phew.blue",
+      "description": "VT & Edit Guarantee specialising in Outside Broadcast productions and post-production workflows. Experience with major broadcasters and broadcast technology.",
+      "canonical": "https://phew.blue/404/",
+      "tags": {
+        "og:site_name": "phew.blue",
+        "og:title": "404 — phew.blue",
+        "og:description": "VT & Edit Guarantee specialising in Outside Broadcast productions and post-production workflows. Experience with major broadcasters and broadcast technology.",
+        "og:type": "website",
+        "og:url": "https://phew.blue/404/",
+        "og:image": "https://phew.blue/og-image.png",
+        "og:image:width": "1200",
+        "og:image:height": "630",
+        "og:image:alt": "Robert Sumner — VT & Edit Guarantee",
+        "twitter:card": "summary_large_image",
+        "twitter:image": "https://phew.blue/og-image.png"
+      },
+      "jsonLd": [
+        {
+          "@context": "https://schema.org",
+          "@type": "Person",
+          "name": "Robert Sumner",
+          "url": "https://phew.blue/",
+          "jobTitle": "VT & Edit Guarantee",
+          "email": "mailto:rob@phew.blue",
+          "description": "VT & Edit Guarantee specialising in Outside Broadcast productions and post-production workflows. Experience with major broadcasters and broadcast technology.",
+          "sameAs": [
+            "https://www.linkedin.com/in/robert-sumner-91672661/",
+            "https://github.com/phew-blue"
+          ],
+          "address": {
+            "@type": "PostalAddress",
+            "addressCountry": "UK"
+          },
+          "areaServed": [
+            "United Kingdom",
+            "Europe"
+          ],
+          "knowsAbout": [
+            "EVS XT3/XT-VIA",
+            "LSM-VIA",
+            "XTAccess",
+            "IPDirector",
+            "Avid Media Composer",
+            "Adobe Premiere Pro",
+            "DaVinci Resolve",
+            "Sony MVS",
+            "GV Kahuna",
+            "Broadcast Technology",
+            "Outside Broadcast",
+            "Post Production",
+            "Workflow Design",
+            "UHD/HDR Production",
+            "IP Workflows",
+            "ST 2110",
+            "EVS Systems Deployment and Configuration",
+            "Team Leadership",
+            "Broadcast Compliance"
+          ]
+        }
+      ],
+      "text": "404Pagenotfound←Backhome",
+      "links": [
+        {
+          "href": "#main-content",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/software",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/blog",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/#contact",
+          "target": null,
+          "rel": null
+        },
+        {
+          "href": "/",
+          "target": null,
+          "rel": null
+        }
+      ],
+      "images": []
+    }
+  },
+  "robots": "User-agent: *\nAllow: /\n\nSitemap: https://phew.blue/sitemap-index.xml\n",
+  "sitemaps": [
+    "https://phew.blue/sitemap-0.xml"
+  ],
+  "sitemap": [
+    "https://phew.blue/",
+    "https://phew.blue/blog/",
+    "https://phew.blue/blog/xsquare-suite-v3-5-8-win-11/",
+    "https://phew.blue/software/",
+    "https://phew.blue/software/scan/",
+    "https://phew.blue/software/wallpaper-info/",
+    "https://phew.blue/software/xeebra-ctrl/"
+  ],
+  "files": {
+    "/og-image.png": "a3e6c158302c844f54220efbe45052eb767813be8106780c226cd208edd3c0d0",
+    "/favicon.svg": "2d9338eb4e78d3bdd527933746eb46cc7b93de7e9756a544207ffbdb1f5da60b"
+  }
+}

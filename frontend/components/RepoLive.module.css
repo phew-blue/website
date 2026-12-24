@@ -1,0 +1,25 @@
+.version { font: 600 1.375rem/1.75rem var(--mono); }
+
+/* The featured card */
+.featuredTop { display: flex; align-items: flex-start; gap: 1rem; padding: 1.5rem; }
+.featuredRelease { text-align: right; }
+.featuredRelease :global(.btn), .featuredRelease :global(.cmd) { margin-top: 0.75rem; }
+.changelog { padding: 1rem 1.5rem; border-top: 1px solid var(--border); background: var(--bg); }
+
+@media (max-width: 640px) {
+  .featuredTop { flex-wrap: wrap; padding: 1rem; }
+  /* Stacked under the description, a right-aligned block reads as detached. */
+  .featuredRelease { text-align: left; width: 100%; }
+  .changelog { padding: 1rem; }
+}
+
+/* A project's page */
+.band { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; padding: 1rem; margin-bottom: 2rem; }
+.band-meta { margin-left: auto; display: flex; align-items: center; gap: 1rem; font-size: 0.875rem; font-weight: 500; }
+
+.releases { margin-top: 2.5rem; }
+.release { padding: 1rem; }
+.release + .release { border-top: 1px solid var(--border); }
+.releaseHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; }
+.releaseTag { font: 600 1rem/1.5rem var(--mono); color: var(--accent); }
+.old .releaseTag { color: var(--text); }
