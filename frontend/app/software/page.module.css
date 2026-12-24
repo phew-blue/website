@@ -2,7 +2,7 @@
 .featured { display: block; color: var(--text); transition: border-color 0.15s; }
 .featured:hover { border-color: var(--accent); text-decoration: none; }
 .info { flex: 1; min-width: 0; display: grid; gap: 0.5rem; }
-.desc { color: var(--text-muted); max-width: 36rem; }
+.desc { color: var(--text-muted); }
 
 .rest { margin-top: 2rem; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; }
