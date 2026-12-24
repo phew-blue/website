@@ -1,7 +1,7 @@
 import "server-only"
 
 import { createHash } from "node:crypto"
-import { existsSync, statSync } from "node:fs"
+import { existsSync, realpathSync, statSync } from "node:fs"
 import { copyFile, mkdir, readFile, rename } from "node:fs/promises"
 import path from "node:path"
 import sharp from "sharp"
@@ -17,18 +17,33 @@ const OUT = path.join(ROOT, "public/_img")
 const QUALITY = 80
 const TYPES = [".avif", ".jpeg", ".jpg", ".png", ".svg", ".webp"]
 
-export const isFile = (file: string) => statSync(file, { throwIfNoEntry: false })?.isFile() ?? false
+/**
+ * The file's real path, if it is a file inside one of these folders of the
+ * project once every `..` and symlink is followed. A content file must not be
+ * able to publish anything else on the machine that builds the site.
+ */
+export function fileInside(file: string, ...folders: string[]): string | undefined {
+  try {
+    const real = realpathSync(file)
+    const inside = folders.some(f => real.startsWith(realpathSync(path.join(ROOT, f)) + path.sep))
+    return inside && statSync(real).isFile() ? real : undefined
+  } catch {
+    return undefined // not there, or not readable
+  }
+}
 
 /**
  * The full path of an image named in a content file, either relative to that
- * file's folder or as `@assets/...`. Throws unless it is there to be used.
+ * file's folder or as `@assets/...`. Throws unless it is there to be used, in
+ * assets/ or content/.
  */
 export function resolveImage(value: string, dir: string): string {
   if (!value) throw new Error("the image has no path")
-  const file = value.startsWith("@assets/")
+  const named = value.startsWith("@assets/")
     ? path.join(ROOT, "assets", value.slice("@assets/".length))
     : path.resolve(dir, value)
-  if (!isFile(file)) throw new Error(`no such image: ${value}`)
+  const file = fileInside(named, "assets", "content")
+  if (!file) throw new Error(`no such image in assets/ or content/: ${value}`)
   if (!TYPES.includes(path.extname(file).toLowerCase()))
     throw new Error(`not an image type the site can use (${TYPES.join(", ")}): ${value}`)
   return file

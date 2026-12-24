@@ -65,14 +65,21 @@ describe("a file with a mistake", () => {
   })
 
   it.each([
-    ["a missing image", "./gone.svg"],
-    ["an empty image", ""],
-    ["a folder as an image", "./pictures"],
-    ["another kind of file as an image", "./badimage.md"],
-  ])("names %s", (_, icon) => {
+    ["a missing image", "@assets/gone.svg", "no such image"],
+    ["an empty image", "", "no path"],
+    ["a folder as an image", "@assets/photos", "no such image"],
+    ["another kind of file as an image", "@assets/fonts/Geist-LICENSE.txt", "not an image type"],
+    ["an image outside content and assets", "@assets/../public/favicon.svg", "no such image"],
+    ["an image beside the file, outside content", "./outside.svg", "no such image"],
+  ])("names %s", (_, icon, message) => {
     const dir = folder("badimage.md", `---\nrepo: "a/b"\ndisplayName: "x"\nicon: "${icon}"\n---\n`)
-    mkdirSync(join(dir, "pictures"))
-    expect(() => software(dir)).toThrow(/badimage\.md: [^]*image[^]*at icon/)
+    writeFileSync(join(dir, "outside.svg"), "<svg/>")
+    let error = ""
+    try { software(dir) } catch (err) { error = String(err) }
+    expect(error).toMatch(/badimage\.md: [^]*at icon/)
+    expect(error).toContain(message)
+    expect(error).toContain(icon)
+    expect(error).not.toContain(process.cwd())
   })
 
   it("reports a YAML mistake every time, not just the first", () => {

@@ -12,7 +12,7 @@ import remarkSmartypants from "remark-smartypants"
 import { unified } from "unified"
 import { visit } from "unist-util-visit"
 
-import { isFile, resolveImage, responsive } from "./images"
+import { fileInside, resolveImage, responsive } from "./images"
 
 const ROOT = process.cwd()
 
@@ -41,7 +41,7 @@ async function imageProperties(url: string, dir: string) {
   if (url.startsWith("https://")) return {}
   const src = decodeURIComponent(url) // Markdown has encoded spaces and the like
   if (src.startsWith("/")) {
-    if (!isFile(path.join(ROOT, "public", path.posix.normalize(src)))) throw new Error("not in public/")
+    if (!fileInside(path.join(ROOT, "public", src), "public")) throw new Error("not in public/")
     return {}
   }
   const { srcSet, ...image } = await responsive(resolveImage(src, dir), [480, 960, 1440])

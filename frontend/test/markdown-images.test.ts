@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import sharp from "sharp"
@@ -17,6 +17,11 @@ beforeAll(async () => {
   const photo = await sharp({ create: { width: 1000, height: 500, channels: 3, background: "#0a64a0" } }).png().toBuffer()
   for (const p of ["content/blog/near.png", "assets/photos/far.png", "assets/two words.png", "public/there.png"])
     writeFileSync(join(root, p), photo)
+  // Pictures the site must not publish, and ways to reach them.
+  mkdirSync(join(root, "assets-old"))
+  for (const p of ["secret.png", "assets-old/secret.png"]) writeFileSync(join(root, p), photo)
+  symlinkSync(join(root, "secret.png"), join(root, "assets/link.png"))
+  symlinkSync(join(root, "secret.png"), join(root, "public/link.png"))
   writeFileSync(join(root, "assets/broken.png"), "not a picture")
   copyFileSync(join(import.meta.dirname, "../assets/software/icons/scan.svg"), join(root, "assets/icon.svg"))
 })
@@ -67,6 +72,26 @@ describe("an image in the text", () => {
       expect(error).toContain(src)
     },
   )
+
+  it.each([
+    "../../secret.png",
+    "%2e%2e/%2e%2e/secret.png",
+    "@assets/../secret.png",
+    "@assets/../assets-old/secret.png",
+    "../../assets-old/secret.png",
+    "@assets/link.png",
+    "/link.png",
+    "/../secret.png",
+    "/../assets/photos/far.png",
+    "/%2e%2e/assets/photos/far.png",
+    "/..%2fassets%2fphotos%2ffar.png",
+    "/../public/../there.png",
+  ])("never publishes a file from outside its folders: %s", async src => {
+    const error = await render(`![x](${src})`).then(() => "no error", e => String(e.message))
+    expect(error).toContain("content/blog/post.md")
+    expect(error).toContain(src)
+    expect(error).not.toContain(root)
+  })
 
   it("fails when written as HTML, which nothing would check", async () => {
     await expect(render('<img src="./near.png">')).rejects.toThrow(/post\.md[^]*<img/)

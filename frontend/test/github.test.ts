@@ -172,6 +172,12 @@ describe.each([
 })
 
 describe("liveRepoData", () => {
+  it("works in browsers without AbortSignal.timeout", async () => {
+    vi.stubGlobal("AbortSignal", class {})
+    fetchMock.mockImplementation(answer)
+    expect(await liveRepoData("o/old-browser")).toEqual(parsed("o/old-browser"))
+  })
+
   it("asks this site's own mirror, never with a token", async () => {
     vi.stubEnv("GITHUB_TOKEN", "test-token")
     fetchMock.mockImplementation(answer)

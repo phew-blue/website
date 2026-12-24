@@ -166,7 +166,8 @@ export async function fetchRepoData(
 ): Promise<RepoData> {
   const get = (url: string) => fetch(url, {
     headers: { Accept: 'application/vnd.github+json', ...headers },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    // Missing before Safari 16 and Chrome 103, which go without a timeout.
+    signal: AbortSignal.timeout?.(TIMEOUT_MS),
   })
 
   try {
