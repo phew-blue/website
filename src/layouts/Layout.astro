@@ -44,7 +44,7 @@ const person = {
 }
 ---
 <!doctype html>
-<html lang="en" class="theme-signal">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -63,7 +63,10 @@ const person = {
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content={ogImage} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <Font cssVariable="--font-poppins" preload />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfcfe" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#131d2a" />
+    <Font cssVariable="--font-geist" preload />
+    <Font cssVariable="--font-geist-mono" />
     <script type="application/ld+json" set:html={JSON.stringify(person)} is:inline />
     {jsonLd && <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} is:inline />}
   </head>

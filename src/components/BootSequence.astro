@@ -1,5 +1,6 @@
 ---
 import { getCollection } from 'astro:content'
+import Logo from './Logo.astro'
 const sequences = await getCollection('bootSequences')
 ---
 
@@ -31,7 +32,7 @@ const sequences = await getCollection('bootSequences')
             )}
           </div>
         ))}
-        <img src="/phew-blue-logo-website.svg" alt="phew.blue" class="boot-logo-img" style={`animation-delay:${seq.data.lines.length * 180 + 200}ms`} />
+        <div class="boot-logo" style={`animation-delay:${seq.data.lines.length * 180 + 200}ms`}><Logo /></div>
       </div>
     </div>
   ))}
@@ -90,41 +91,15 @@ const sequences = await getCollection('bootSequences')
 </script>
 
 <style>
-  #boot-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 9999;
-    background: var(--background);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .boot-terminal {
-    font-family: 'Courier New', monospace;
-    font-size: 13px;
-    line-height: 1.8;
-    width: min(480px, 90vw);
-  }
-  .boot-line {
-    opacity: 0;
-    animation: boot-fadein 0.3s ease forwards;
-  }
+  #boot-overlay { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; padding: 1rem; background: var(--bg); }
+  .boot-terminal { width: min(480px, calc(100vw - 2rem)); background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 1.5rem; font: 400 0.875rem/1.8 var(--mono); }
+  .boot-line { opacity: 0; animation: boot-fadein 0.3s ease forwards; }
   @keyframes boot-fadein { to { opacity: 1; } }
-  .boot-header { color: oklch(0.70 0.12 218); font-weight: bold; }
-  .boot-sep { color: oklch(0.20 0.020 220); }
-  .boot-text { color: var(--text-muted); }
-  .boot-warn { color: oklch(0.76 0.16 65); }
-  .boot-ok-row { display: flex; justify-content: space-between; max-width: 400px; }
-  .boot-ok-label { color: oklch(0.60 0.025 220); }
-  .boot-ok-value { color: oklch(0.69 0.18 152); }
-  .boot-logo-img {
-    margin-top: 20px;
-    padding-top: 16px;
-    border-top: 1px solid oklch(0.20 0.020 220);
-    max-width: 280px;
-    width: 100%;
-    height: auto;
-    opacity: 0;
-    animation: boot-fadein 0.4s ease forwards;
-  }
+  .boot-header { color: var(--accent); font-weight: 600; }
+  .boot-sep { display: block; height: 1px; margin-block: 0.5rem; overflow: hidden; background: var(--border); color: transparent; }
+  .boot-text, .boot-ok-label { color: var(--text-muted); }
+  .boot-warn { color: var(--warn); font-weight: 600; }
+  .boot-ok-row { display: flex; justify-content: space-between; gap: 0.75rem; }
+  .boot-ok-value { color: var(--ok); font-weight: 600; }
+  .boot-logo { --logo-height: 44px; margin-top: 1.25rem; opacity: 0; animation: boot-fadein 0.4s ease forwards; }
 </style>

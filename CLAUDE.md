@@ -6,7 +6,7 @@ The [phew.blue](https://phew.blue) website — a static personal/portfolio site 
 
 **Tech Stack:**
 - Framework: Astro 6, `output: 'static'` (build-time rendering only, no SSR)
-- Styling: Tailwind CSS v4 (via `@tailwindcss/vite`), signal theme in `src/styles/global.css`
+- Styling: Tailwind CSS v4 (via `@tailwindcss/vite`), the brand kit's Phew Blue theme, light and dark by the visitor's device, in `src/styles/global.css`
 - Language: TypeScript (`npm run astro check` for type checking)
 - Runtime container: `nginxinc/nginx-unprivileged:alpine` on port 8080 (see `Dockerfile`, `nginx.conf`)
 - Registry: `ghcr.io/phew-blue/website`
@@ -30,7 +30,7 @@ There is no test suite — CI gates on `npm run astro check` and the Docker buil
 ## Key Directories
 
 - `src/pages/` — routes (`index.astro`, `404.astro`, `software/index.astro`)
-- `src/components/` — `BootSequence`, `Navigation`, `ContactSection`, `SoftwareSection`
+- `src/components/` — `Navigation`, `Logo`, `SoftwareSection`, `BlogSection`, `ContactSection`, `EntryCard`, `PageHeader`, `BootSequence` (switched off since 2026-12-24)
 - `src/layouts/Layout.astro` — base layout
 - `src/content/` — content collections (schemas in `src/content.config.ts`):
   - `bootSequences/` — YAML boot-sequence animations (evs, ip, ob)
@@ -40,7 +40,8 @@ There is no test suite — CI gates on `npm run astro check` and the Docker buil
 - `src/lib/github.ts` — GitHub API fetch for the repo/release data on the software pages. Isomorphic: the build calls `api.github.com` directly (with `GITHUB_TOKEN` if set), the browser calls the site's own `/api/gh` mirror. Degrades gracefully either way.
 - `src/scripts/refresh-releases.ts` — client-side refresh of that data, so a release published since the last deploy appears without a rebuild
 - `src/assets/photos/` — portfolio photos; `@assets` alias resolves to `src/assets`
-- `src/assets/fonts/` — vendored Poppins woff2 (latin subset, weights 400/600/700), emitted by Astro's `fonts` config
+- `src/assets/fonts/` — vendored Geist and Geist Mono variable woff2 (SIL OFL), emitted by Astro's `fonts` config
+- `src/assets/software/icons/` — each app's icon, a square tile; `icon` in its Markdown entry
 - `scripts/` (repo root, build tooling — not `src/scripts/`) — `sync-brand.mjs` (vendor/drift-check the brand theme), `generate-og.mjs` + `og/card.html` (social card)
 - `docs/superpowers/specs/` — design specs (e.g. the 2026-04-21 redesign)
 
@@ -64,7 +65,7 @@ Kubernetes manifests live in home-ops at `kubernetes/apps/default/website/` (pro
 - Conventional Commits: `type(scope): description` (e.g. `feat(software): ...`, `fix(nginx): ...`). No `Co-Authored-By` trailers.
 - The software page renders changelog entries parsed from the *listed repos'* latest GitHub release notes (`src/lib/github.ts` matches `- feat(...)/fix(...)/chore(...)` bullet lines) — repos featured here should keep release notes in that format.
 - Update personal/contact details only in `src/config/personal.ts`, never inline in components. It also feeds the schema.org `Person` in `Layout.astro`, so adding a field there is how it reaches structured data.
-- Dimmed text uses the `--text-faint` / `--text-muted` / `--text-subtle` tokens in `global.css`, not inline `oklch()`. Every step clears WCAG AA against the background; hardcoding a dimmer value silently reintroduces the contrast failures.
+- Colours come only from the brand theme's variables (`--bg`, `--surface`, `--surface-raised`, `--text`, `--text-muted`, `--border`, `--accent`, `--accent-text`, `--ok`, `--warn`; `src/styles/brand/phewblue.css`, generated). Never hardcode one: it would be wrong in the other scheme. Text is 16 px, secondary text 14 px, nothing under 12 px. Pieces more than one page uses (`.page`, `.panel`, `.row`, `.pill`, `.tag`, `.btn`, `.prose`) are in `global.css`; don't name a class after a Tailwind utility (`container`, `block`): the utility wins.
 - New portfolio/software/boot-sequence content goes in `src/content/` and must match the zod schemas in `src/content.config.ts`.
 
 ## Gotchas
@@ -72,11 +73,11 @@ Kubernetes manifests live in home-ops at `kubernetes/apps/default/website/` (pro
 - The GitHub token reaches nginx as a mounted file, not an env var — nginx cannot read the environment. `nginx.conf` has `include /etc/nginx/gh-auth/*.conf;` inside the `/api/gh` location, and home-ops mounts a Secret there holding a single `proxy_set_header Authorization "Bearer ...";` line. The wildcard is deliberate: nginx accepts a glob that matches nothing, where a named missing file is fatal, so the image starts with or without the token and the two repos can be released in either order.
 - nginx config sets `port_in_redirect off; absolute_redirect off;` — the container listens on 8080 behind the Gateway, and without these, redirects leak `:8080` to clients. Don't remove them.
 - Static assets referenced by raw URL (e.g. logos) belong in `public/`, not `src/assets/` — Astro fingerprints/relocates `src/assets` imports.
-- The boot sequence only plays on first visit, gated by the `phew-blue-boot-seen` localStorage key — clear it to see the animation again while developing.
-- Poppins is vendored, not fetched: `astro.config.mjs` uses `fontProviders.local()` against `src/assets/fonts/`, so builds need no network for fonts. Adding a weight means adding the woff2 file too — there is no Google Fonts fallback.
+- The boot sequence is switched off: put `<BootSequence />` back as `Layout`'s first child in `src/pages/index.astro` to show it. It only plays on first visit, gated by the `phew-blue-boot-seen` localStorage key — clear it to see the animation again while developing.
+- Geist is vendored, not fetched: `astro.config.mjs` uses `fontProviders.local()` against `src/assets/fonts/`, so builds need no network for fonts.
 - `public/og-image.png` is a generated artefact, committed. Rerun `npm run build && npm run og` after brand or title changes; it needs a Chrome binary (`CHROME_BIN`).
 - Release data is rendered **twice**: baked in at build time, then refreshed in the browser on load. The build-time render is the fallback and must stay correct on its own — with JS off, or GitHub unreachable, the page shows what the build saw. Unauthenticated builds can hit rate limits, so CI/local builds may bake in no release data at all; `GITHUB_TOKEN` avoids that, and the client refresh covers it either way.
 - `refresh-releases.ts` only ever sets text on nodes the build already emitted — it never creates elements. Astro scopes component CSS with a `data-astro-cid-*` attribute stamped at build time, so a JS-built node renders unstyled. That is why the software templates emit a hidden slot for every release and changelog row the parser could return (`MAX_RELEASES`, `MAX_CHANGELOG_ENTRIES`) rather than only the ones the build found.
 - The refresh is coupled to markup: it finds its targets by `data-gh-repo` and `data-gh="..."` attributes. Restructuring the software templates can break it silently — there is no test suite and the build will not complain. If you move those elements, re-check that `data-gh` markers travel with them.
-- `[hidden] { display: none !important }` in `global.css` is load-bearing for the above: `.changelog-row` and `.cl-row` set `display: flex`, which outranks the UA rule for `[hidden]` and would show empty placeholder rows.
+- `[hidden] { display: none !important }` in `global.css` is load-bearing for the above: `.change` sets `display: flex`, which outranks the UA rule for `[hidden]` and would show empty placeholder rows.
 - The `/api/gh` mirror is an nginx location, so it exists only in the container. `npm run dev` gets the same path from a Vite proxy in `astro.config.mjs`; `astro preview` has neither, and the refresh will 404 there — that is expected, not a bug.

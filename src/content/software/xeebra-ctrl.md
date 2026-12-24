@@ -2,6 +2,7 @@
 repo: "phew-blue/xeebra-ctrl"
 featured: false
 displayName: "xeebra-ctrl"
+icon: "../../assets/software/icons/xeebra-ctrl.svg"
 summary: "One place to monitor, configure and shut down a room of EVS Xeebra units."
 tags: ["TypeScript", "Go", "Broadcast"]
 downloadAsset: "setup"

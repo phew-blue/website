@@ -1,48 +1,42 @@
 ---
+import { Image } from 'astro:assets'
 import { getCollection } from 'astro:content'
 import { fetchRepoData } from '../lib/github'
 
 const entries = await getCollection('software')
 const repoData = await Promise.all(entries.map(e => fetchRepoData(e.data.repo)))
-
-const LANG_COLORS: Record<string, string> = {
-  TypeScript: '#3178c6',
-  Go: '#00acd7',
-  Python: '#3572a5',
-}
 ---
-
 <section id="software" class="section">
-  <div class="container">
-    <div class="section-header">
-      <span class="section-label">Software</span>
-      <h2 class="section-title">Open Source</h2>
-    </div>
-    <div class="software-list">
-      {entries.map((entry, i) => {
-        const gh = repoData[i]
-        return (
-          <a href={`/software/${entry.id}`} class="repo-row" data-gh-repo={entry.data.repo}>
-            <div class="repo-main">
-              {gh.language && <span class="lang-dot" style={`background:${LANG_COLORS[gh.language] ?? '#888'}`} />}
-              <span class="repo-name">{entry.data.displayName}</span>
-              <span class="repo-desc">{entry.data.summary ?? gh.description ?? ''}</span>
-            </div>
-            {/* Rendered even with no release so refresh-releases.ts has a
-                styled node to fill — see the note at the top of that file. */}
-            <div class="repo-meta">
-              <span class="release-pill" data-gh="tag" hidden={!gh.release}>{gh.release?.tag}</span>
-              <span class="release-date" data-gh="date-short" hidden={!gh.release}>
-                {gh.release && new Date(gh.release.publishedAt).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}
-              </span>
-            </div>
-          </a>
-        )
-      })}
-    </div>
-    <div class="section-footer">
-      <a href="/software" class="view-all">View details →</a>
-    </div>
+  <div class="section-head">
+    <h2>Open Source</h2>
+    <a href="/software">View details</a>
+  </div>
+  <div class="cards">
+    {entries.map((entry, i) => {
+      const gh = repoData[i]
+      const shot = entry.data.screenshots[0]
+      return (
+        <a href={`/software/${entry.id}`} class="panel card" data-gh-repo={entry.data.repo}>
+          {/* Decorative here: the card names the app, and its own page describes the shot. */}
+          {shot && <Image src={shot.src} alt="" class="shot" widths={[480, 800, 1200]} sizes="(max-width: 640px) 100vw, (max-width: 960px) 50vw, 380px" />}
+          <span class="body">
+            {entry.data.icon && <img src={entry.data.icon.src} alt="" class="app-icon" width="48" height="48" />}
+            <span>
+              <span class="row-title">{entry.data.displayName}</span>
+              <span class="muted">{entry.data.summary ?? gh.description ?? ''}</span>
+            </span>
+          </span>
+          {/* Rendered even with no release so refresh-releases.ts has a
+              styled node to fill — see the note at the top of that file. */}
+          <span class="foot">
+            <span class="pill" data-gh="tag" hidden={!gh.release}>{gh.release?.tag}</span>
+            <span class="muted" data-gh="date-short" hidden={!gh.release}>
+              {gh.release && new Date(gh.release.publishedAt).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}
+            </span>
+          </span>
+        </a>
+      )
+    })}
   </div>
 </section>
 
@@ -51,50 +45,10 @@ const LANG_COLORS: Record<string, string> = {
 </script>
 
 <style>
-  .section { padding: 0; height: 100%; }
-  /* Nested inside .home-columns, which already supplies the gutter — without
-     this the global .container rule adds it a second time and these sections
-     sit a gutter further in than the contact section below them. */
-  .container { width: 100%; height: 100%; display: flex; flex-direction: column; padding-inline: 0; }
-  .section-header { margin-bottom: 2rem; }
-  .section-label { display: block; font-size: 10px; letter-spacing: 3px; text-transform: uppercase; color: oklch(0.70 0.12 218); margin-bottom: 0.5rem; }
-  .section-title { font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 700; color: oklch(0.93 0.008 220); margin: 0; }
-  .software-list { display: flex; flex-direction: column; gap: 0.5rem; }
-  .repo-row {
-    display: flex; align-items: center; justify-content: space-between; gap: 1rem;
-    background: oklch(0.12 0.022 222); border: 1px solid oklch(1 0 0 / 6%);
-    border-radius: 6px; padding: 0.875rem 1.25rem;
-    text-decoration: none; transition: border-color 0.15s;
-  }
-  .repo-row:hover { border-color: oklch(0.70 0.12 218 / 40%); }
-  .repo-row:hover .repo-name { color: oklch(0.70 0.12 218); }
-  .repo-main { display: flex; align-items: center; gap: 0.625rem; flex: 1; min-width: 0; }
-  .lang-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
-  .repo-name { font-weight: 600; font-size: 12px; color: oklch(0.88 0.010 220); flex-shrink: 0; transition: color 0.15s; }
-  .repo-desc { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .repo-meta { display: flex; align-items: center; gap: 0.625rem; flex-shrink: 0; }
-  .release-pill {
-    font-family: 'Courier New', monospace; font-size: 12px;
-    background: oklch(0.70 0.12 218 / 12%); color: oklch(0.70 0.12 218);
-    border: 1px solid oklch(0.70 0.12 218 / 20%); border-radius: 3px; padding: 2px 7px;
-  }
-  .release-date { font-size: 12px; color: var(--text-faint); }
-
-  /* One line cannot hold name + description + version + date on a phone: the
-     description collapsed to an ellipsis. Stack instead, and let it wrap. */
-  @media (max-width: 560px) {
-    .repo-row { flex-direction: column; align-items: stretch; gap: 0.5rem; }
-    .repo-main { flex-wrap: wrap; }
-    .repo-desc { white-space: normal; overflow: visible; flex-basis: 100%; line-height: 1.45; }
-    .repo-meta { justify-content: flex-start; }
-  }
-  .gh-link {
-    display: flex; align-items: center; justify-content: center;
-    color: var(--text-subtle); text-decoration: none;
-    border: 1px solid oklch(1 0 0 / 8%); border-radius: 3px; padding: 4px 6px;
-    width: 24px; height: 24px;
-  }
-  .gh-link:hover { color: oklch(0.93 0.008 220); border-color: oklch(0.70 0.12 218 / 40%); }
-  .section-footer { margin-top: auto; padding-top: 1rem; text-align: right; }
-  .view-all { font-size: 12px; color: oklch(0.70 0.12 218); text-decoration: none; }
+  .cards { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
+  .card { display: flex; flex-direction: column; color: var(--text); transition: border-color 0.15s; }
+  .card:hover { border-color: var(--accent); text-decoration: none; }
+  .shot { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-bottom: 1px solid var(--border); }
+  .body { display: flex; flex: 1; align-items: flex-start; gap: 0.75rem; padding: 1rem; }
+  .foot { display: flex; align-items: center; justify-content: space-between; padding: 0 1rem 1rem; }
 </style>
