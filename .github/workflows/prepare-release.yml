@@ -57,8 +57,15 @@ jobs:
             exit 1
           fi
 
-      # Version lives in exactly two places: the VERSION file and package.json
-      # (npm keeps package-lock.json's two copies in sync for us).
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6
+        with:
+          node-version: 24
+
+      # Version lives in exactly two places: the VERSION file and
+      # frontend/package.json. pnpm-lock.yaml doesn't record it.
       #
       # This previously swept the repo with an unanchored substitution:
       #
@@ -67,15 +74,15 @@ jobs:
       #
       # which rewrites any coincidental match of the old version string. Going
       # 0.1.1 -> 0.2.0 it turned the dependency `tinyclip@0.1.12` into
-      # `0.2.02` — a version that does not exist — in package.json and in
-      # package-lock.json's resolved tarball URL, breaking `npm ci`.
+      # `0.2.02` — a version that does not exist — in package.json and in the
+      # lockfile, breaking the install.
       - name: Bump version
         run: |
           VERSION_NUMBER="${VERSION#v}"
           echo "Bumping $(cat VERSION 2>/dev/null || echo 0.0.0) -> $VERSION_NUMBER"
 
           echo "$VERSION_NUMBER" > VERSION
-          npm version "$VERSION_NUMBER" --no-git-tag-version --allow-same-version
+          (cd frontend && npm version "$VERSION_NUMBER" --no-git-tag-version --allow-same-version)
 
           if git diff --quiet; then
             echo "::error::No version changes produced — check the bump targets still match"
@@ -84,9 +91,10 @@ jobs:
           git --no-pager diff --stat
 
       - name: Verify the bumped tree still builds
+        working-directory: frontend
         run: |
-          npm ci
-          npm run build
+          pnpm install --frozen-lockfile
+          pnpm run build
 
       - name: Create pull request
         env:
@@ -95,7 +103,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git checkout -b "release/${VERSION}"
-          git add VERSION package.json package-lock.json
+          git add VERSION frontend/package.json
           git commit -m "chore(release): ${VERSION}"
           git push origin "release/${VERSION}"
 

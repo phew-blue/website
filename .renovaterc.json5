@@ -16,6 +16,10 @@
   // Ignore website's own image — managed via the release workflow
   ignoreDeps: ["ghcr.io/phew-blue/website"],
 
+  // The vendored brand kit, replaced as a whole by scripts/brand-sync.sh.
+  // Setting this drops the default list, so node_modules is named again.
+  ignorePaths: ["**/node_modules/**", "frontend/brand/**"],
+
   packageRules: [
     {
       description: "Auto-merge GitHub Actions minor and patch updates",
@@ -32,6 +36,12 @@
       matchUpdateTypes: ["minor", "patch"],
       groupName: "npm dependencies",
       automerge: false,
+    },
+    {
+      description: "The brand kit pins these (frontend/brand/DEPS.json): bump them with a kit sync",
+      matchManagers: ["npm"],
+      matchPackageNames: ["next", "react", "react-dom"],
+      enabled: false,
     },
     {
       matchUpdateTypes: ["major"],
@@ -71,6 +81,11 @@
       commitMessageTopic: "package {{depName}}",
     },
     {
+      matchManagers: ["dockerfile"],
+      semanticCommitScope: "container",
+      commitMessageTopic: "image {{depName}}",
+    },
+    {
       matchUpdateTypes: ["major"],
       labels: ["type/major"],
     },
@@ -93,6 +108,14 @@
     {
       matchManagers: ["npm"],
       addLabels: ["renovate/npm"],
+    },
+    {
+      matchManagers: ["dockerfile"],
+      addLabels: ["renovate/container"],
+    },
+    {
+      matchManagers: ["gomod"],
+      addLabels: ["renovate/golang"],
     },
   ],
 }

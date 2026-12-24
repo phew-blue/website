@@ -1,12 +1,15 @@
 # syntax=docker/dockerfile:1
 
-# Build stage
-# node 22.23.2 (22-alpine as of 2026-08-24)
-FROM node:22-alpine@sha256:c610fcdfb1d5b4740dd70c284ed3cb16bb857e0f7166196e36a5501df7a3aa32 AS build
-WORKDIR /app
-COPY package*.json ./
-RUN npm ci
-COPY . .
+# The pages: a Next.js static export, in frontend/out. The brand kit is
+# vendored in frontend/brand, so nothing but npm packages and release data
+# comes from the network.
+FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS frontend
+WORKDIR /src/frontend
+COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
+# The pnpm version is pinned once, in package.json.
+RUN npm install -g "$(node -p 'require("./package.json").packageManager')"
+RUN pnpm install --frozen-lockfile
+COPY frontend/ ./
 # The build calls the GitHub API for repo and release data. Unauthenticated
 # that is 60 requests/hour per IP, shared across every runner on that address,
 # and exceeding it yields a site with no versions rather than a failure.
@@ -16,11 +19,20 @@ COPY . .
 # image. The mount exists only for this RUN.
 RUN --mount=type=secret,id=github_token \
     GITHUB_TOKEN="$(cat /run/secrets/github_token 2>/dev/null || true)" \
-    npm run build
+    pnpm build
 
-# Runtime stage
-# nginx 1.29.8 (1.29-alpine as of 2026-08-24)
-FROM nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6 AS runtime
-COPY --from=build /app/dist /usr/share/nginx/html
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# The server, with the pages inside it. It uses only the standard library, so
+# there is no go.sum and nothing to download.
+FROM golang:1.26-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS build
+WORKDIR /src
+COPY go.mod *.go ./
+COPY frontend/embed.go ./frontend/
+COPY --from=frontend /src/frontend/out ./frontend/out
+RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o /website .
+
+# One static binary that reads and writes no files, so it runs as any user and
+# on a read-only disk.
+FROM gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+COPY --from=build /website /website
 EXPOSE 8080
+ENTRYPOINT ["/website"]
