@@ -24,6 +24,7 @@ type file struct {
 	gzETag      string
 	vary        bool // compressible: the answer depends on Accept-Encoding
 	notFound    bool // an error page: served with status 404, never cached
+	noindex     bool // search engines are told to leave it out
 }
 
 type static struct {
@@ -49,6 +50,7 @@ type fileType struct {
 const (
 	cacheShort     = "public, max-age=3600"
 	cacheImmutable = "public, max-age=31536000, immutable"
+	cachePrivate   = "private, no-cache" // the visitor's own browser only
 )
 
 var fileTypes = map[string]fileType{
@@ -75,7 +77,7 @@ var fileTypes = map[string]fileType{
 
 // newStatic reads every file in files (leaving out any whose name or folder
 // starts with a dot) and returns a handler for them.
-func newStatic(files fs.FS) (http.Handler, error) {
+func newStatic(files fs.FS) (*static, error) {
 	s := &static{files: map[string]*file{}}
 	err := fs.WalkDir(files, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -116,6 +118,8 @@ func newFile(p string, data []byte) *file {
 	switch {
 	case strings.HasPrefix(p, "_next/static/"), strings.HasPrefix(p, "_img/"):
 		f.cache = cacheImmutable
+	case strings.HasPrefix(p, "media/"):
+		f.cache, f.noindex = cachePrivate, true
 	case f.cache == "":
 		f.cache = "no-cache"
 	}
@@ -165,9 +169,9 @@ func safeRedirect(target string) bool {
 	return len(target) >= 2 && target[0] == '/' && target[1] != '/' && target[1] != '\\'
 }
 
-// folderRedirect is the only place a Location is built. It is relative (no
-// scheme, host or port to get wrong behind a proxy), keeps the query, and
-// gives up on anything that is not a plain path on this site.
+// folderRedirect is the only place a Location is built from a request. It is
+// relative (no scheme, host or port to get wrong behind a proxy), keeps the
+// query, and gives up on anything that is not a plain path on this site.
 func folderRedirect(folder, rawQuery string) (string, bool) {
 	target := (&url.URL{Path: "/" + folder + "/"}).String()
 	if !safeRedirect(target) {
@@ -185,20 +189,44 @@ func folderRedirect(folder, rawQuery string) (string, bool) {
 }
 
 func (s *static) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	h := w.Header()
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		h.Set("Allow", "GET, HEAD")
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
 	f, folder := s.resolve(r.URL.Path)
-	if folder != "" {
+	if folder != "" && isRead(r) {
 		if loc, ok := folderRedirect(folder, r.URL.RawQuery); ok {
-			h.Set("Location", loc)
+			w.Header().Set("Location", loc)
 			w.WriteHeader(http.StatusMovedPermanently)
 			return
 		}
-		f = nil // refused: answer as not found
+	}
+	s.serveFile(w, r, f)
+}
+
+// serveNotFound answers as for an address that doesn't exist.
+func (s *static) serveNotFound(w http.ResponseWriter, r *http.Request) {
+	s.serveFile(w, r, nil)
+}
+
+// serveMediaHome sends /media to its first page, if the site has it.
+func (s *static) serveMediaHome(w http.ResponseWriter, r *http.Request) {
+	if s.files["media/idents/index.html"] == nil || !isRead(r) {
+		s.serveNotFound(w, r)
+		return
+	}
+	w.Header().Set("Location", "/media/idents/")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusFound)
+}
+
+func isRead(r *http.Request) bool {
+	return r.Method == http.MethodGet || r.Method == http.MethodHead
+}
+
+// serveFile answers with f, or with the 404 page if f is nil.
+func (s *static) serveFile(w http.ResponseWriter, r *http.Request, f *file) {
+	h := w.Header()
+	if !isRead(r) {
+		h.Set("Allow", "GET, HEAD")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
 	}
 	status := http.StatusOK
 	if f == nil || f.notFound {
@@ -228,6 +256,9 @@ func (s *static) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	h.Set("ETag", etag)
 	h.Set("Cache-Control", f.cache)
+	if f.noindex {
+		h.Set("X-Robots-Tag", "noindex")
+	}
 	if status == http.StatusOK && matchesETag(r.Header.Values("If-None-Match"), etag) {
 		h.Del("Content-Encoding")
 		w.WriteHeader(http.StatusNotModified)

@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -45,7 +47,28 @@ func testSite() fstest.MapFS {
 
 func newTestRoutes(t *testing.T) http.Handler {
 	t.Helper()
-	h, err := routes(testSite(), NewMirror("", nil))
+	h, err := routes(testSite(), NewMirror("", nil), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+// newMediaRoutes is the test site plus a media section, switched on or off.
+func newMediaRoutes(t *testing.T, on bool) http.Handler {
+	t.Helper()
+	site := testSite()
+	for p, data := range map[string]string{
+		"media/idents/index.html":       "<html>idents</html>",
+		"media/idents/index.txt":        "idents payload",
+		"media/idents/__next._tree.txt": "idents tree",
+		"media/sync/index.html":         "<html>sync</html>",
+		"media/sample.png":              "\x89PNGmedia",
+		"mediation/index.html":          "<html>mediation</html>",
+	} {
+		site[p] = &fstest.MapFile{Data: []byte(data)}
+	}
+	h, err := routes(site, NewMirror("", nil), on)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +153,7 @@ func TestNotFoundNeverAnswers304(t *testing.T) {
 }
 
 func TestPlainNotFoundWithoutPages(t *testing.T) {
-	h, err := routes(fstest.MapFS{".keep": {}}, NewMirror("", nil))
+	h, err := routes(fstest.MapFS{".keep": {}}, NewMirror("", nil), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -438,5 +461,129 @@ func TestSafeRedirect(t *testing.T) {
 		if got := safeRedirect(target); got != want {
 			t.Errorf("safeRedirect(%q) = %v", target, got)
 		}
+	}
+}
+
+// wantOrdinary404 checks that an answer is the one any missing page gets.
+func wantOrdinary404(t *testing.T, h http.Handler, method, target string) {
+	t.Helper()
+	wantSame(t, h, method, target, "/nope")
+}
+
+// wantJSON404 checks that an answer is the one any unknown API address gets.
+func wantJSON404(t *testing.T, h http.Handler, method, target string) {
+	t.Helper()
+	wantSame(t, h, method, target, "/api/nope")
+}
+
+func wantSame(t *testing.T, h http.Handler, method, target, missing string) {
+	t.Helper()
+	got, want := do(h, method, target), do(h, method, missing)
+	if got.Code != want.Code || got.Body.String() != want.Body.String() || !maps.EqualFunc(got.Header(), want.Header(), slices.Equal) {
+		t.Errorf("%s %s: %d %v %q\n%s gives %d %v", method, target, got.Code, got.Header(), got.Body.String(), missing, want.Code, want.Header())
+	}
+}
+
+func TestMediaOff(t *testing.T) {
+	h := newMediaRoutes(t, false)
+	for _, method := range []string{"GET", "HEAD", "POST"} {
+		for _, p := range []string{
+			"/media", "/media/", "/media?x=1", "/media/idents", "/media/idents/", "/media/idents/index.html",
+			"/media/idents/index.txt", "/media/idents/__next._tree.txt", "/media/sample.png", "/media/nope",
+			"/%6dedia", "/%6dedia/idents/", "/media%2fidents/", "/media/%69dents/", "/Media/idents/",
+		} {
+			wantOrdinary404(t, h, method, p)
+		}
+		for _, p := range []string{"/media/api", "/media/api/", "/media/api/v1/options", "/%6dedia/api/v1/options", "/media/%61pi/v1/options"} {
+			wantJSON404(t, h, method, p)
+		}
+	}
+	etag := do(newMediaRoutes(t, true), "GET", "/media/idents/").Header().Get("ETag")
+	if w := do(h, "GET", "/media/idents/", "If-None-Match", etag); w.Code != 404 {
+		t.Errorf("off, with the page's ETag: %d", w.Code)
+	}
+}
+
+func TestMediaRedirect(t *testing.T) {
+	h := newMediaRoutes(t, true)
+	for _, method := range []string{"GET", "HEAD"} {
+		for _, p := range []string{"/media", "/media/", "/media?x=1", "/media/?x=1"} {
+			w := do(h, method, p)
+			if w.Code != 302 || w.Header().Get("Location") != "/media/idents/" || w.Header().Get("Cache-Control") != "no-store" {
+				t.Errorf("%s %s: %d %v", method, p, w.Code, w.Header())
+			}
+			wantSecurity(t, w, p)
+		}
+	}
+	wantOrdinary404(t, h, "POST", "/media") // the usual 405
+
+	// An export without the page has nowhere to send anyone.
+	bare, err := routes(testSite(), NewMirror("", nil), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"/media", "/media/", "/media/idents/", "/mediation"} {
+		wantOrdinary404(t, bare, "GET", p)
+	}
+}
+
+func TestMediaFiles(t *testing.T) {
+	h := newMediaRoutes(t, true)
+	for _, p := range []string{
+		"/media/idents/", "/media/sync/", "/media/idents/index.html", "/media/idents/index.txt",
+		"/media/idents/__next._tree.txt", "/media/sample.png",
+	} {
+		w := do(h, "GET", p)
+		again := do(h, "GET", p, "If-None-Match", w.Header().Get("ETag"))
+		if w.Code != 200 || again.Code != 304 {
+			t.Errorf("%s: %d, then %d", p, w.Code, again.Code)
+		}
+		for _, hdr := range []http.Header{w.Header(), again.Header()} {
+			if hdr.Get("Cache-Control") != "private, no-cache" || hdr.Get("X-Robots-Tag") != "noindex" {
+				t.Errorf("%s: %v", p, hdr)
+			}
+		}
+	}
+	for p, cache := range map[string]string{
+		"/": "no-cache", "/software/": "no-cache", "/og-image.png": "public, max-age=3600", "/mediation/": "no-cache",
+	} {
+		w := do(h, "GET", p)
+		if w.Code != 200 || w.Header().Get("Cache-Control") != cache || w.Header().Get("X-Robots-Tag") != "" {
+			t.Errorf("%s: %d %v", p, w.Code, w.Header())
+		}
+	}
+	wantOrdinary404(t, h, "GET", "/media/nope")
+}
+
+func TestMediaAPIUnavailable(t *testing.T) {
+	h := newMediaRoutes(t, true)
+	const body = `{"error":{"code":"unavailable","message":"The video service isn't available."}}`
+	for _, method := range []string{"GET", "HEAD", "POST", "DELETE", "PUT", "OPTIONS"} {
+		for _, p := range []string{"/media/api", "/media/api/", "/media/api/v1/jobs/1?x=1"} {
+			w := do(h, method, p)
+			want := body
+			if method == "HEAD" {
+				want = ""
+			}
+			if w.Code != 503 || w.Body.String() != want ||
+				w.Header().Get("Content-Type") != "application/json; charset=utf-8" || w.Header().Get("Cache-Control") != "no-store" {
+				t.Errorf("%s %s: %d %v %q", method, p, w.Code, w.Header(), w.Body.String())
+			}
+			wantSecurity(t, w, p)
+		}
+	}
+	wantOrdinary404(t, h, "GET", "/media/apiary")
+}
+
+func TestMediaSpellings(t *testing.T) {
+	h := newMediaRoutes(t, true)
+	for _, p := range []string{
+		"/%6dedia/idents/", "/media%2fidents/", "/media%2Fidents/", "/%6D%65dia", "/%6dedia/", "/Media/idents/",
+		"//media/idents/", "/x/../media/idents/", "/x/%2e%2e/media/idents/", "/%5cmedia/idents/",
+	} {
+		wantOrdinary404(t, h, "GET", p)
+	}
+	for _, p := range []string{"/%6dedia/api/v1/jobs", "/media%2fapi/v1/jobs"} {
+		wantJSON404(t, h, "GET", p)
 	}
 }
