@@ -3,6 +3,9 @@
  * or hold something from an older version; none of that may break a page.
  */
 
+/** Kept as true once this device has reached the video service. The menu looks for it. */
+export const DEVICE_MARK = "media.device"
+
 export function load<T>(key: string, isValid: (v: unknown) => v is T): T | null {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(key) ?? "null")

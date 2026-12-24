@@ -6,3 +6,12 @@
 @media (max-width: 560px) {
   .link { padding-inline: 0.5rem; }
 }
+/* Room for a fourth item on narrow phones. */
+@media (max-width: 380px) {
+  .links:has(.media) { gap: 0; }
+  .links:has(.media) .link { padding-inline: 0.375rem; }
+}
+@media (max-width: 350px) {
+  .links:has(.media) { margin-right: -0.1875rem; }
+  .links:has(.media) .link { padding-inline: 0.1875rem; }
+}

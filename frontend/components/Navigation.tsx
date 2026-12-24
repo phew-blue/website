@@ -1,4 +1,5 @@
 import { Logo } from "./Logo"
+import { MediaLink } from "./MediaLink"
 import styles from "./Navigation.module.css"
 
 const links = [
@@ -7,7 +8,7 @@ const links = [
 ] as const
 
 /** `current` is the section the page belongs to; leave it out on the others. */
-export function Navigation({ current }: { current?: (typeof links)[number]["href"] }) {
+export function Navigation({ current }: { current?: (typeof links)[number]["href"] | "/media" }) {
   return (
     <header className={styles.bar}>
       <nav className={`page ${styles.nav}`}>
@@ -18,6 +19,9 @@ export function Navigation({ current }: { current?: (typeof links)[number]["href
               {l.label}
             </a>
           ))}
+          {current === "/media"
+            ? <a href="/media/idents/" className={`${styles.link} ${styles.media}`} aria-current="page">Media</a>
+            : <MediaLink />}
           <a href="/#contact" className={styles.link}>Contact</a>
         </div>
       </nav>

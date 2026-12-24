@@ -25,6 +25,7 @@ pnpm build             # the pages, into frontend/out
 pnpm run verify        # types, brand kit check, page build
 pnpm test              # after a build: it compares the build with test/baseline.json
 pnpm run og            # make public/og-image.png again (needs a build and Chrome)
+pnpm run media         # after a build: the media pages with a stand-in service (see Media)
 ```
 
 At the root:
@@ -67,6 +68,16 @@ CI (`ci.yml` on pull requests and tags, `dev.yml` on `dev`) runs `go vet`, `pnpm
 - The kit pins `next`, `react` and `react-dom` (`frontend/brand/DEPS.json`). Bump them with a kit sync; Renovate leaves them alone.
 - Colours come only from the kit's variables (`--bg`, `--surface`, `--surface-raised`, `--text`, `--text-muted`, `--border`, `--accent`, `--accent-text`, `--ok`, `--warn`; `frontend/brand/tokens.css`). Never hardcode one: it would be wrong in the other scheme. Text is 16 px, secondary text 14 px, nothing under 12 px.
 - Pieces more than one page uses (`.page`, `.panel`, `.row`, `.pill`, `.tag`, `.btn`, `.prose`) are in `app/globals.css`; the rest are CSS modules beside their component. Don't name a global class after a Tailwind utility (`container`, `block`): the utility wins.
+
+## Media
+
+`/media` is a private section: pages that make broadcast test videos with a separate service at `/media/api/v1` on the same origin. The service isn't in this repo. **Nothing about it or its login belongs here**: no addresses, no user names, no rules about who may see it. `lib/media/types.ts` has what the pages need to know of its API.
+
+- The section is off, and every address in it an ordinary 404, unless the server is started with `WEBSITE_MEDIA=on`. Without a service, `/media/api` then answers 503 and the pages say so.
+- `pnpm run media [--port 7781] [--host 0.0.0.0] [--origin https://...]` serves the built pages with a stand-in for the service (`scripts/media-stand-in.mjs`): made-up videos, sounds and drawings, kept in memory. Add `?standin=signed-out`, `down`, `slow` or `nospace` to any address to see that state, `?standin=off` to end it, and `?standin=restart` to make unfinished videos fail. None of it is in the build.
+- Pages go inside `components/media/MediaShell.tsx`, which has the heading, the tabs and the connection to the service. It keeps its contents mounted when the login runs out or the service stops, so that nothing typed is lost.
+- The public pages know nothing of it but `components/MediaLink.tsx`, the menu item. It makes a request only on a device that has used the section. The pages are `noindex` and not in the sitemap.
+- What is typed as a title never goes into an address or a log. Downloads are plain links.
 
 ## Deployment Model
 
