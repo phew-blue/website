@@ -1,0 +1,67 @@
+import { useCallback, useEffect, useRef, useState } from "react"
+
+import { soundUrl } from "@/lib/media/api"
+import { check } from "@/lib/media/details"
+import type { JobRequest } from "@/lib/media/types"
+import { useMedia } from "./MediaShell"
+import { isConnected } from "./useClip"
+
+/** The sound of a request, for an audio element with these events. It stops at any change to the request. */
+export function useSound(request: JobRequest) {
+  const { options, report } = useMedia()
+  const audio = useRef<HTMLAudioElement>(null)
+  const [on, setOn] = useState(false)
+  /** Its length, once it is heard. */
+  const [seconds, setSeconds] = useState<number>()
+  const [said, setSaid] = useState("")
+  /** Goes up at each start and stop. What an earlier one still has to say doesn't count. */
+  const turn = useRef(0)
+
+  const stop = useCallback(() => {
+    turn.current++
+    setOn(false)
+    setSeconds(undefined)
+    setSaid("")
+    const element = audio.current
+    if (!element?.hasAttribute("src")) return
+    element.pause()
+    // Without these two it would go on fetching.
+    element.removeAttribute("src")
+    element.load()
+  }, [])
+
+  const failed = async (which: number) => {
+    if (which !== turn.current) return
+    stop()
+    const now = turn.current
+    if (await isConnected(report) && now === turn.current) setSaid("The sound didn't load. Try again.")
+  }
+
+  /** For the click itself: an iPhone plays nothing that was started any later. */
+  const play = () => {
+    const problem = check(request, options)
+    // The file settings can be wrong and still have a sound.
+    if (problem?.field.startsWith("details.")) return setSaid(problem.message)
+    const element = audio.current!
+    const which = ++turn.current
+    element.src = soundUrl(request)
+    element.play().catch(() => failed(which))
+    setOn(true)
+    setSaid("Getting the sound ready. A new name can take half a minute.")
+  }
+
+  useEffect(() => stop, [JSON.stringify(request), stop])
+
+  const events = {
+    onPlaying: (e: React.SyntheticEvent<HTMLAudioElement>) => {
+      setSeconds(e.currentTarget.duration)
+      setSaid("")
+    },
+    // At the end, or by the phone itself, for a call. Not when it has been started again since.
+    onPause: (e: React.SyntheticEvent<HTMLAudioElement>) => { if (e.currentTarget.paused) stop() },
+    onError: (e: React.SyntheticEvent<HTMLAudioElement>) => {
+      if (e.currentTarget.hasAttribute("src")) void failed(turn.current)
+    },
+  }
+  return { audio, events, on, seconds, said, play, stop }
+}

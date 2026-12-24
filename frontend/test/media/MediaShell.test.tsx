@@ -173,6 +173,17 @@ describe("reaching the service", () => {
     expect(screen.queryByText(SIGNED_OUT)).toBeNull()
   })
 
+  it("carries on even when the page is back before the message has been drawn", async () => {
+    open()
+    await screen.findByLabelText("Typed")
+    await act(async () => {
+      media.report(new ApiError("down", ""))
+      window.dispatchEvent(new Event("focus"))
+    })
+    expect(service.asked("/jobs")).toBe(2)
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
   it("asks nothing on coming back when all is well, or while hidden", async () => {
     open()
     await screen.findByLabelText("Typed")

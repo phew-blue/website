@@ -2,7 +2,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { Action, Choice, Pick } from "@/components/media/controls"
+import { Action, Choice, Pick, Text } from "@/components/media/controls"
+import { NumberText } from "@/components/media/NumberText"
 
 const options = [{ value: "a", label: "First" }, { value: "b", label: "Second" }, { value: "c", label: "Third", disabled: true }]
 afterEach(cleanup)
@@ -33,5 +34,29 @@ describe("the controls", () => {
     fireEvent.click(screen.getByRole("button", { name: "Go" }))
     expect(go).toHaveBeenCalled()
     expect(screen.getByRole("link", { name: "Leave" }).className).toContain("min-h-tap")
+  })
+
+  it("Text: a visible label, with the help and the error tied to the box", () => {
+    const typed = vi.fn()
+    render(<Text label="Name" help="Up to you" error="Type a name first." value="" onChange={typed} />)
+    const box = screen.getByLabelText<HTMLInputElement>("Name")
+    fireEvent.change(box, { target: { value: "R" } })
+    expect(typed).toHaveBeenCalledWith("R")
+    expect(box.getAttribute("aria-invalid")).toBe("true")
+    const described = box.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!.textContent)
+    expect(described).toEqual(["Up to you", "Type a name first."])
+  })
+
+  it("NumberText: takes whatever is typed as it is, on a number keyboard", () => {
+    const typed = vi.fn()
+    render(<NumberText label="Length" value="3" onChange={typed} suffix="seconds" error="Between 10 and 60 seconds." />)
+    const box = screen.getByLabelText<HTMLInputElement>("Length")
+    expect([box.type, box.inputMode, box.value]).toEqual(["text", "numeric", "3"])
+    expect(screen.getByText("seconds")).toBeTruthy()
+    expect(screen.getByRole("alert").textContent).toBe("Between 10 and 60 seconds.")
+    for (const value of ["", "0", "300", "3x"]) {
+      fireEvent.change(box, { target: { value } })
+      expect(typed).toHaveBeenLastCalledWith(value)
+    }
   })
 })

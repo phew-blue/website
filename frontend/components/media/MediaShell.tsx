@@ -6,7 +6,7 @@ import { Banner } from "@/brand/kit/Banner"
 import { LoadingText } from "@/brand/kit/LoadingText"
 import { Skeleton } from "@/brand/kit/Skeleton"
 import { PageHeader } from "@/components/PageHeader"
-import { api, ApiError } from "@/lib/media/api"
+import { api, ApiError, isRefusal } from "@/lib/media/api"
 import { DEVICE_MARK, save } from "@/lib/media/stored"
 import type { Cleared, Job, JobsReply, Options } from "@/lib/media/types"
 import { Action } from "./controls"
@@ -45,6 +45,8 @@ interface Media {
   connection: number
 }
 
+export const DOWN = "The video service isn't answering."
+
 const MediaContext = createContext<Media | null>(null)
 
 /** What the shell knows, for the components inside it. */
@@ -66,6 +68,8 @@ export function MediaShell({ current, children }: { current: (typeof TABS)[numbe
   const [trouble, setTrouble] = useState<ApiError>()
   const [trying, setTrying] = useState(false)
   const busy = useRef(false)
+  /** Whether there is trouble, known at once and not only after the next render. */
+  const troubled = useRef(false)
   /** The page came back while an attempt was under way, perhaps too late for it. */
   const cameBack = useRef(false)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -74,12 +78,13 @@ export function MediaShell({ current, children }: { current: (typeof TABS)[numbe
   /** Shows what went wrong with one of the shell's own requests. */
   const failed = useCallback((e: unknown) => {
     if (!(e instanceof ApiError)) throw e
+    troubled.current = true
     setTrouble(now => now?.kind === "signed-out" ? now : e)
   }, [])
 
   const report = useCallback((e: unknown) => {
     if (e instanceof DOMException && e.name === "AbortError") return
-    if (e instanceof ApiError && e.kind === "refused") throw e
+    if (isRefusal(e)) throw e
     failed(e)
   }, [failed])
 
@@ -111,6 +116,7 @@ export function MediaShell({ current, children }: { current: (typeof TABS)[numbe
           if (tryAgain.current && document.activeElement === tryAgain.current) heading.current?.focus()
           setOptions(opts)
           setJobs(jobs)
+          troubled.current = false
           setTrouble(undefined)
           setConnection(n => n + 1)
           save(DEVICE_MARK, true)
@@ -137,7 +143,7 @@ export function MediaShell({ current, children }: { current: (typeof TABS)[numbe
     const back = () => {
       if (document.visibilityState !== "visible") return
       if (busy.current) cameBack.current = true
-      else if (trouble) void connect()
+      else if (troubled.current) void connect()
     }
     window.addEventListener("focus", back)
     document.addEventListener("visibilitychange", back)
@@ -145,7 +151,7 @@ export function MediaShell({ current, children }: { current: (typeof TABS)[numbe
       window.removeEventListener("focus", back)
       document.removeEventListener("visibilitychange", back)
     }
-  }, [trouble, connect])
+  }, [connect])
 
   const jobActions = useMemo(() => ({
     add: (job: Job) => change(jobs =>
@@ -198,7 +204,7 @@ export function MediaShell({ current, children }: { current: (typeof TABS)[numbe
 /** A refusal has the service's own words instead. */
 const TITLES: Partial<Record<ApiError["kind"], string>> = {
   "signed-out": "You've been signed out.",
-  down: "The video service isn't answering.",
+  down: DOWN,
 }
 
 export function Loading() {

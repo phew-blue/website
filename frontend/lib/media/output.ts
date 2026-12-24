@@ -40,6 +40,11 @@ function count(channels: string, need: Need): number {
   return { ident: need.tracks, clock: 4, countdown: 2 }[need.kind]
 }
 
+const channelsLabel = (channels: string, need: Need): string => {
+  if (channels !== "auto") return channels
+  return need.kind === "ident" ? "Same as the tracks" : `Automatic (${count(channels, need)})`
+}
+
 function channelsFit(channels: string, codec: Codec | undefined, need: Need): boolean {
   const n = count(channels, need)
   return n <= (codec?.maxChannels ?? 0) && (need.kind !== "ident" || n >= need.tracks)
@@ -153,7 +158,7 @@ export function choices(o: Output, options: Options, need: Need) {
     channels: isMix(o.wrap)
       ? []
       : list(
-          CHANNELS.map((id) => ({ id, label: id === "auto" ? "Same as the tracks" : id })),
+          CHANNELS.map((id) => ({ id, label: channelsLabel(id, need) })),
           (id) => channelsFit(id, codec, need),
         ),
   }
@@ -167,10 +172,29 @@ export function presetOf(o: Output, options: Options): string | null {
   return options.presets.find(same)?.id ?? null
 }
 
+/** The start of a codec's label, without its bit rate or remark. */
+const codecName = (id: string, options: Options): string =>
+  (options.codecs.find((c) => c.id === id)?.label ?? id).replace(/(,| \().*/, "")
+
+/** One line on what settling changed: "Changed to fit: 50p, DNxHD 185 / 220". Empty if nothing. */
+export function fitted(before: Output, after: Output, options: Options): string {
+  const names: [keyof Output, string][] = [
+    ["size", after.size],
+    ["rate", after.rate],
+    ["codec", codecName(after.codec, options)],
+    ["wrap", WRAP_LABELS[after.wrap] ?? `.${after.wrap}`],
+    ["channels", after.channels === "auto" ? "a channel for every track" : `${after.channels} channels`],
+    ["layout", after.layout === "split" ? "an audio stream for each channel" : "one audio stream"],
+    ["bits", `${after.bits}-bit audio`],
+    ["level", `tone at ${after.level.replace("-", "−")} dBFS`],
+  ]
+  const changed = names.filter(([key]) => before[key] !== after[key]).map(([, name]) => name)
+  return changed.length ? `Changed to fit: ${changed.join(", ")}` : ""
+}
+
 /** 1080 50i, XDCAM HD422, every track */
 export function summary(o: Output, options: Options): string {
-  // The start of the label, without its bit rate or remark.
-  const codec = (options.codecs.find((c) => c.id === o.codec)?.label ?? o.codec).replace(/(,| \().*/, "")
+  const codec = codecName(o.codec, options)
   const sound = isMix(o.wrap) ? "stereo mix" : o.channels === "auto" ? "every track" : `${o.channels} channels`
   return `${o.size} ${o.rate}, ${codec}, ${sound}`
 }

@@ -1,0 +1,4 @@
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, 44px); gap: 0.5rem; padding-block: 0.25rem; }
+.swatch { height: 44px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+/* The ring stands off the colour, so that it shows on every one of them. */
+.swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text); }

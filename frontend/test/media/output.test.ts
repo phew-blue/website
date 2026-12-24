@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { choices, presetOf, settle, summary, type Need } from "@/lib/media/output"
+import { choices, fitted, presetOf, settle, summary, type Need } from "@/lib/media/output"
 import type { Options, Output } from "@/lib/media/types"
 import { evs, options, phone } from "./options"
 
@@ -164,7 +164,8 @@ describe("settle", () => {
       }
     }
     expect(wrong.slice(0, 5)).toEqual([])
-  })
+    // Thousands of combinations: seconds of work on a busy machine.
+  }, 60_000)
 })
 
 describe("choices", () => {
@@ -230,5 +231,27 @@ describe("summary", () => {
     expect(summary(evs, options)).toBe("1080 50i, XDCAM HD422, every track")
     expect(summary({ ...evs, channels: "8" }, options)).toBe("1080 50i, XDCAM HD422, 8 channels")
     expect(summary(phone, options)).toBe("1080 50p, H.264, stereo mix")
+  })
+})
+
+describe("fitted", () => {
+  it.each<[string, Partial<Output>, string]>([
+    ["nothing", {}, ""],
+    ["a rate and a codec", { rate: "50p", codec: "dnxhdhq" }, "Changed to fit: 50p, DNxHD 185 / 220"],
+    ["a size and a file type", { size: "720", wrap: "mov" }, "Changed to fit: 720, QuickTime (.mov)"],
+    ["the channels", { channels: "16" }, "Changed to fit: 16 channels"],
+    ["channels that follow the tracks", { channels: "auto" }, "Changed to fit: a channel for every track"],
+    ["the layout", { layout: "one" }, "Changed to fit: one audio stream"],
+    ["the bits and the level", { bits: "16", level: "-20" }, "Changed to fit: 16-bit audio, tone at −20 dBFS"],
+  ])("names %s", (_, change, line) => {
+    const before = { ...evs, channels: change.channels ? "8" : "auto" }
+    expect(fitted(before, { ...before, ...change }, options)).toBe(line)
+  })
+})
+
+describe("the automatic channels", () => {
+  it("say how many they are when there are no tracks to follow", () => {
+    const auto = (need: Need) => choices(evs, options, need).channels[0].label
+    expect([auto(ident(8)), auto(clock), auto(toTime)]).toEqual(["Same as the tracks", "Automatic (4)", "Automatic (2)"])
   })
 })

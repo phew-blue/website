@@ -5,7 +5,7 @@ import { useEffect, useId, useState } from "react"
 import { Banner } from "@/brand/kit/Banner"
 import { EmptyState } from "@/brand/kit/EmptyState"
 import { List, ListRow } from "@/brand/kit/ListRow"
-import { api, ApiError } from "@/lib/media/api"
+import { api, isRefusal } from "@/lib/media/api"
 import type { Library } from "@/lib/media/types"
 import { bytes } from "@/lib/media/when"
 import { Download } from "./Download"
@@ -33,7 +33,7 @@ export function SyncChecks() {
       (e: unknown) => {
         if (!wanted) return
         setFailed(true)
-        if (e instanceof ApiError && e.kind === "refused") setRefusal(e.message)
+        if (isRefusal(e)) setRefusal(e.message)
         else report(e)
       },
     )

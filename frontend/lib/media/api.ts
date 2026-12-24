@@ -36,6 +36,9 @@ export class ApiError extends Error {
   }
 }
 
+/** Whether the service said no, which is for whoever asked to show. */
+export const isRefusal = (e: unknown): e is ApiError => e instanceof ApiError && e.kind === "refused"
+
 const signedOut = () => new ApiError("signed-out", "Sign in again.")
 const down = () => new ApiError("down", "The video service isn't available.")
 
