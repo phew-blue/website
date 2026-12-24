@@ -1,0 +1,7 @@
+{
+  "app": "website",
+  "version": "1.28.0",
+  "halves": {
+    "web": "frontend/brand"
+  }
+}

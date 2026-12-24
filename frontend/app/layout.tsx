@@ -1,0 +1,50 @@
+import type { Metadata, Viewport } from "next"
+import localFont from "next/font/local"
+
+import { personalInfo } from "@/lib/personal"
+import "./globals.css"
+
+// Geist (the brand's type) is vendored in assets/fonts and emitted with the
+// build, so first paint costs no third-party round trip and the build itself
+// needs no network for fonts. Each is one variable file carrying every weight.
+const geistSans = localFont({
+  src: "../assets/fonts/Geist-Variable.woff2",
+  weight: "100 900",
+  variable: "--font-geist-sans",
+  fallback: ["system-ui", "sans-serif"],
+})
+const geistMono = localFont({
+  src: "../assets/fonts/GeistMono-Variable.woff2",
+  weight: "100 900",
+  variable: "--font-geist-mono",
+  fallback: ["ui-monospace", "monospace"],
+  // Next can only match a fallback's size to Arial or Times, neither of them monospaced.
+  adjustFontFallback: false,
+  preload: false,
+})
+
+export const metadata: Metadata = {
+  metadataBase: new URL("https://phew.blue"),
+  title: `phew.blue — ${personalInfo.name} · Broadcast Technology & Software`,
+  description: personalInfo.professionalDescription,
+  icons: { icon: { url: "/favicon.svg", type: "image/svg+xml" } },
+}
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#fbfcfe" },
+    { media: "(prefers-color-scheme: dark)", color: "#131d2a" },
+  ],
+}
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    // No data-scheme: the visitor's device decides, in CSS, so no script is needed.
+    <html lang="en" data-theme="phewblue" className={`${geistSans.variable} ${geistMono.variable}`}>
+      <body>
+        <a className="skip-link" href="#main-content">Skip to content</a>
+        {children}
+      </body>
+    </html>
+  )
+}

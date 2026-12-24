@@ -1,4 +1,5 @@
 [tools]
-# Match the version CI and the Dockerfile build on — see .github/workflows/*.yml
-# (node-version: 22) and the node:22-alpine build stage.
-node = "22"
+# Node builds the pages and Go the binary that serves them, on the same major
+# versions as the Dockerfile and CI.
+node = "24"
+go = "1.26"

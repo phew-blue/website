@@ -1,0 +1,8 @@
+.bar { position: sticky; top: 0; z-index: 100; background: var(--surface); border-bottom: 1px solid var(--border); }
+.nav { display: flex; align-items: center; justify-content: space-between; height: 60px; }
+.links { display: flex; gap: 0.25rem; }
+.link { font-size: 0.875rem; font-weight: 500; color: var(--text-muted); padding: 0.5rem 0.75rem; border-radius: 10px; }
+.link:hover, .link[aria-current] { color: var(--text); background: var(--surface-raised); text-decoration: none; }
+@media (max-width: 560px) {
+  .link { padding-inline: 0.5rem; }
+}

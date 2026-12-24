@@ -1,0 +1,73 @@
+import { createHash } from "node:crypto"
+import { existsSync } from "node:fs"
+import { copyFile, mkdir, readFile, rename } from "node:fs/promises"
+import path from "node:path"
+import sharp from "sharp"
+
+/*
+ * Image files for the pages, made at build time in public/_img, which the
+ * export copies out. Names carry a hash, so the server can let browsers keep
+ * them for good.
+ */
+
+const OUT = path.join(process.cwd(), "public/_img")
+const QUALITY = 80
+
+export interface ResponsiveImage {
+  /** The image at its full width. */
+  src: string
+  /** Empty for an SVG. */
+  srcSet: string
+  /** The full size, in pixels. */
+  width: number
+  height: number
+}
+
+/**
+ * Writes the image as WebP at each width and at its full width. A width past
+ * the source's becomes the source's: a w descriptor wider than the file it
+ * points at makes the browser pick badly. An SVG is copied unchanged.
+ */
+export async function responsive(file: string, widths: number[]): Promise<ResponsiveImage> {
+  const source = await readFile(file)
+  const { ext, name } = path.parse(file)
+  const { width, height } = (await sharp(source).metadata()).autoOrient
+
+  if (ext === ".svg") {
+    const src = await write(`${name}-${hash(source)}.svg`, tmp => copyFile(file, tmp))
+    return { src, srcSet: "", width, height }
+  }
+
+  const id = hash(source, `webp ${QUALITY}`)
+  const resize = (w: number) =>
+    write(`${name}-${w}-${id}.webp`, tmp =>
+      sharp(source).autoOrient().resize(w).webp({ quality: QUALITY }).toFile(tmp))
+
+  const wanted = [...new Set(widths.map(w => Math.min(w, width)))]
+  const srcSet = await Promise.all(wanted.map(async w => `${await resize(w)} ${w}w`))
+  return { src: await resize(width), srcSet: srcSet.join(", "), width, height }
+}
+
+function hash(...parts: (string | Buffer)[]) {
+  const h = createHash("sha256")
+  for (const part of parts) h.update(part)
+  return h.digest("hex").slice(0, 10)
+}
+
+let count = 0
+
+/**
+ * Makes the file if it isn't there yet, and returns its address. Pages build
+ * in several processes at once, so it appears under its real name only when
+ * complete.
+ */
+async function write(name: string, make: (tmp: string) => Promise<unknown>): Promise<string> {
+  const dest = path.join(OUT, name)
+  if (!existsSync(dest)) {
+    await mkdir(OUT, { recursive: true })
+    const tmp = path.join(OUT, `.${process.pid}-${count++}-${name}`)
+    await make(tmp)
+    await rename(tmp, dest)
+  }
+  return `/_img/${name}`
+}

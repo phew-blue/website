@@ -1,0 +1,2 @@
+.logo { display: block; color: var(--text); }
+.logo svg { display: block; height: var(--logo-height, 30px); width: auto; }
