@@ -55,15 +55,23 @@ func listenAddr(getenv func(string) string) string {
 	return ":" + port
 }
 
+// newServer sets the timeouts. A large image on a slow phone can need more
+// than a few seconds to send, hence the generous WriteTimeout; the mirror may
+// also wait on GitHub for up to ten.
+func newServer(h http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      2 * time.Minute,
+		IdleTimeout:       120 * time.Second,
+	}
+}
+
 // serve answers on ln until ctx ends, then gives requests in flight up to
 // ten seconds to finish.
 func serve(ctx context.Context, ln net.Listener, h http.Handler) error {
-	srv := &http.Server{
-		Handler:           h,
-		ReadHeaderTimeout: 5 * time.Second,
-		WriteTimeout:      30 * time.Second, // the mirror may wait on GitHub for up to 10
-		IdleTimeout:       120 * time.Second,
-	}
+	srv := newServer(h)
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 	select {

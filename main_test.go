@@ -67,3 +67,11 @@ func TestServeStopsOnCancel(t *testing.T) {
 		t.Error("still listening after shutdown")
 	}
 }
+
+func TestServerTimeouts(t *testing.T) {
+	srv := newServer(http.NotFoundHandler())
+	if srv.ReadHeaderTimeout != 5*time.Second || srv.ReadTimeout != 10*time.Second ||
+		srv.WriteTimeout != 2*time.Minute || srv.IdleTimeout != 120*time.Second {
+		t.Errorf("timeouts: %v %v %v %v", srv.ReadHeaderTimeout, srv.ReadTimeout, srv.WriteTimeout, srv.IdleTimeout)
+	}
+}

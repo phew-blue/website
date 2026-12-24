@@ -138,27 +138,50 @@ func newFile(p string, data []byte) *file {
 	return f
 }
 
-// resolve finds the file for a URL path, or a place to redirect to.
-func (s *static) resolve(p string) (f *file, redirect string) {
+// resolve finds the file for a URL path. If the path names a folder that has
+// an index page but lacks its trailing slash, it returns that folder's name
+// (a key of the map, so never anything the visitor typed beyond a match).
+func (s *static) resolve(p string) (f *file, folder string) {
 	if !strings.HasPrefix(p, "/") {
 		return nil, ""
 	}
 	key := p[1:]
-	switch {
-	case key == "" || strings.HasSuffix(key, "/"):
+	if key == "" || strings.HasSuffix(key, "/") {
 		return s.files[key+"index.html"], ""
-	case key == "index.html" || strings.HasSuffix(key, "/index.html"):
-		// The folder URL is the canonical one; it is served directly, so
-		// this cannot loop.
-		return nil, "/" + strings.TrimSuffix(key, "index.html")
 	}
 	if f := s.files[key]; f != nil {
 		return f, ""
 	}
 	if s.files[key+"/index.html"] != nil {
-		return nil, p + "/"
+		return nil, key
 	}
 	return nil, ""
+}
+
+// safeRedirect reports whether target stays on this site: exactly one
+// leading slash, then something other than a second slash or a backslash
+// (browsers read both "//host" and "/\host" as a host).
+func safeRedirect(target string) bool {
+	return len(target) >= 2 && target[0] == '/' && target[1] != '/' && target[1] != '\\'
+}
+
+// folderRedirect is the only place a Location is built. It is relative (no
+// scheme, host or port to get wrong behind a proxy), keeps the query, and
+// gives up on anything that is not a plain path on this site.
+func folderRedirect(folder, rawQuery string) (string, bool) {
+	target := (&url.URL{Path: "/" + folder + "/"}).String()
+	if !safeRedirect(target) {
+		return "", false
+	}
+	for _, c := range []byte(rawQuery) {
+		if c < 0x20 || c == 0x7f {
+			return "", false
+		}
+	}
+	if rawQuery != "" {
+		target += "?" + rawQuery
+	}
+	return target, true
 }
 
 func (s *static) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -168,12 +191,14 @@ func (s *static) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	f, redirect := s.resolve(r.URL.Path)
-	if redirect != "" {
-		// Relative: no scheme, host or port to get wrong behind a proxy.
-		h.Set("Location", (&url.URL{Path: redirect, RawQuery: r.URL.RawQuery}).String())
-		w.WriteHeader(http.StatusMovedPermanently)
-		return
+	f, folder := s.resolve(r.URL.Path)
+	if folder != "" {
+		if loc, ok := folderRedirect(folder, r.URL.RawQuery); ok {
+			h.Set("Location", loc)
+			w.WriteHeader(http.StatusMovedPermanently)
+			return
+		}
+		f = nil // refused: answer as not found
 	}
 	status := http.StatusOK
 	if f == nil || f.notFound {

@@ -1,16 +1,20 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"compress/gzip"
+	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 func bigText(n int) []byte { return bytes.Repeat([]byte("phew blue "), n) }
@@ -96,27 +100,6 @@ func TestSlashRedirect(t *testing.T) {
 	}
 }
 
-func TestIndexHTMLDoesNotLoop(t *testing.T) {
-	h := newTestRoutes(t)
-	for _, p := range []string{"/index.html", "/software/index.html"} {
-		w := do(h, "GET", p)
-		switch w.Code {
-		case 200:
-		case 301:
-			loc := w.Header().Get("Location")
-			if loc == p {
-				t.Fatalf("%s redirects to itself", p)
-			}
-			w2 := do(h, "GET", loc)
-			if w2.Code != 200 {
-				t.Errorf("%s -> %s gave %d", p, loc, w2.Code)
-			}
-		default:
-			t.Errorf("%s: %d", p, w.Code)
-		}
-	}
-}
-
 func TestNotFound(t *testing.T) {
 	h := newTestRoutes(t)
 	w := do(h, "GET", "/nope")
@@ -175,20 +158,6 @@ func TestUnreachablePaths(t *testing.T) {
 	}
 	if w := do(h, "GET", "/software/.well-known-ish"); w.Code != 404 {
 		t.Errorf("dot file served: %d", w.Code)
-	}
-}
-
-func TestNoOpenRedirect(t *testing.T) {
-	h := newTestRoutes(t)
-	for _, p := range []string{"//evil.com", "//evil.com/software", "//evil.com/software/", "///evil.com", "/\\evil.com"} {
-		w := do(h, "GET", p)
-		loc := w.Header().Get("Location")
-		if strings.HasPrefix(loc, "//") || strings.Contains(loc, "evil.com") && !strings.HasPrefix(loc, "/") {
-			t.Errorf("%s: Location %q", p, loc)
-		}
-		if w.Code != 404 && w.Code != 301 {
-			t.Errorf("%s: %d", p, w.Code)
-		}
 	}
 }
 
@@ -388,6 +357,86 @@ func TestRoutesDispatch(t *testing.T) {
 		w := do(h, "GET", p)
 		if w.Code != 404 || strings.Contains(w.Header().Get("Content-Type"), "text/html") {
 			t.Errorf("%s: %d %q", p, w.Code, w.Header().Get("Content-Type"))
+		}
+	}
+}
+
+func TestIndexHTMLServedDirectly(t *testing.T) {
+	h := newTestRoutes(t)
+	for _, p := range []string{"/index.html", "/software/index.html"} {
+		w := do(h, "GET", p)
+		if w.Code != 200 || w.Header().Get("Location") != "" {
+			t.Errorf("%s: %d %q", p, w.Code, w.Header().Get("Location"))
+		}
+	}
+	for _, p := range []string{"/nope/index.html", "/.hidden/index.html", "/software/nope/index.html"} {
+		if w := do(h, "GET", p); w.Code != 404 || w.Header().Get("Location") != "" {
+			t.Errorf("%s: %d %q", p, w.Code, w.Header().Get("Location"))
+		}
+	}
+}
+
+// rawGet sends target exactly as written, so the client cannot tidy it.
+func rawGet(t *testing.T, addr, target string) *http.Response {
+	t.Helper()
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	c.SetDeadline(time.Now().Add(10 * time.Second))
+	fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: example.test\r\nConnection: close\r\n\r\n", target)
+	resp, err := http.ReadResponse(bufio.NewReader(c), nil)
+	if err != nil {
+		t.Fatalf("%q: %v", target, err)
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	return resp
+}
+
+func TestNoOpenRedirect(t *testing.T) {
+	srv := httptest.NewServer(newTestRoutes(t))
+	defer srv.Close()
+	addr := strings.TrimPrefix(srv.URL, "http://")
+	for _, p := range []string{
+		"//evil.com/index.html", "///evil.com/index.html", "/%2Fevil.com/index.html",
+		"/%2f%2fevil.com/index.html", "//index.html", `/\evil.com/index.html`,
+		"/%5Cevil.com/index.html", "/%5C%5Cevil.com", "//evil.com/software",
+		"//evil.com/%2e%2e/software", "/software%0d%0aX-Bad:1", "/software?x=%0d%0aX-Bad:1",
+		"//evil.com", "//evil.com/software/", "/%2e%2e/software", "/software//",
+	} {
+		for _, q := range []string{"", "?x=1"} {
+			target := p + q
+			if strings.Contains(p, "?") && q != "" {
+				continue
+			}
+			resp := rawGet(t, addr, target)
+			if loc := resp.Header.Get("Location"); loc != "" {
+				ok := len(loc) >= 2 && loc[0] == '/' && loc[1] != '/' && loc[1] != '\\' && !strings.Contains(loc, "evil.com")
+				if !ok {
+					t.Errorf("%s: Location %q", target, loc)
+				}
+			}
+			if resp.Header.Get("X-Bad") != "" {
+				t.Errorf("%s: header injected", target)
+			}
+		}
+	}
+	// The one real redirect still works, query intact.
+	resp := rawGet(t, addr, "/software?x=1")
+	if resp.StatusCode != 301 || resp.Header.Get("Location") != "/software/?x=1" {
+		t.Errorf("software: %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}
+
+func TestSafeRedirect(t *testing.T) {
+	for target, want := range map[string]bool{
+		"/software/": true, "/a/b/": true, "/": false,
+		"": false, "//evil.com/": false, `/\evil.com/`: false, "software/": false, "evil.com": false, `/\`: false,
+	} {
+		if got := safeRedirect(target); got != want {
+			t.Errorf("safeRedirect(%q) = %v", target, got)
 		}
 	}
 }
