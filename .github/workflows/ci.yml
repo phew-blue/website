@@ -27,13 +27,41 @@ jobs:
   check:
     name: Build check
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6
+        with:
+          go-version-file: go.mod
+          # There is no go.sum: the server uses only the standard library.
+          cache-dependency-path: go.mod
+      - run: go vet ./...
+      # The race detector needs cgo, so a C compiler: GitHub's ubuntu-latest
+      # image has gcc. A runner without one fails here.
+      - run: go test -race ./...
+        env:
+          CGO_ENABLED: "1"
+      # The pnpm version comes from packageManager in package.json.
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+        with:
+          package_json_file: frontend/package.json
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6
         with:
-          node-version: 22
-      - run: npm ci
-      - run: npm run astro check
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: frontend
+      # Types, the vendored brand kit, and the page build. The build reads
+      # release data from GitHub, hence the token.
+      - run: pnpm run verify
+        working-directory: frontend
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # After the build: these tests compare it with test/baseline.json.
+      - run: pnpm test
+        working-directory: frontend
 
   build:
     name: Build & push

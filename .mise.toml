@@ -3,3 +3,5 @@
 # versions as the Dockerfile and CI.
 node = "24"
 go = "1.26"
+# frontend/package.json pins the exact version, and pnpm switches itself to it.
+pnpm = "12"

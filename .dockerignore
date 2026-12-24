@@ -1,12 +1,16 @@
-node_modules
-dist
 .git
 .github
-docs
-.astro
 .claude
+.superpowers
 .vscode
+docs
+scripts
+**/node_modules
+# What a local build leaves behind. The image builds its own.
+frontend/.next
+frontend/out
+frontend/public/_img
 # Root-level docs only. .dockerignore globs don't cross '/', so this
-# intentionally does NOT match src/content/**/*.md — blog/portfolio
-# content must reach the build.
+# intentionally does NOT match frontend/content/**/*.md: blog, portfolio and
+# software content must reach the build.
 *.md

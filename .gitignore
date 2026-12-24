@@ -1,8 +1,3 @@
-# build output
-dist/
-# generated types
-.astro/
-
 # dependencies
 node_modules/
 
@@ -34,8 +29,3 @@ pnpm-debug.log*
 /docs/refs
 .worktrees/
 *.exe
-
-
-# page build output (the placeholder stays so the Go build works)
-frontend/out/*
-!frontend/out/.keep

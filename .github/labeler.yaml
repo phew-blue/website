@@ -1,17 +1,15 @@
 area/site:
   - changed-files:
       - any-glob-to-any-file:
-          - src/**/*
-          - public/**/*
-          - astro.config.mjs
-          - tailwind.config.*
-          - "*.css"
+          - frontend/**/*
+          - "*.go"
+          - go.mod
 
 area/docker:
   - changed-files:
       - any-glob-to-any-file:
           - Dockerfile
-          - nginx.conf
+          - .dockerignore
 
 area/docs:
   - changed-files:
