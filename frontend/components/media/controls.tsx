@@ -1,4 +1,4 @@
-import { useId } from "react"
+import { useId, useLayoutEffect, useRef } from "react"
 
 import { Button, type ButtonProps } from "@/brand/kit/Button"
 import { Segmented, type SegmentedOption } from "@/brand/kit/Segmented"
@@ -17,26 +17,51 @@ interface Props<V extends string> {
   options: SegmentedOption<V>[]
   onChange: (value: V) => void
   disabled?: boolean
+  /** Why it was refused, under it. */
+  error?: string
+}
+
+/** Ties an error to one of the kit's controls, which take no such attributes themselves. */
+function useError(error: string | undefined) {
+  const id = useId()
+  const around = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const control = around.current!.querySelector("select, [role=radiogroup]")!
+    if (!error) return
+    control.setAttribute("aria-invalid", "true")
+    control.setAttribute("aria-describedby", id)
+    return () => {
+      control.removeAttribute("aria-invalid")
+      control.removeAttribute("aria-describedby")
+    }
+  }, [error, id])
+  return { around, message: error && <Wrong id={id}>{error}</Wrong> }
 }
 
 /** One of a few short options, all in sight. */
-export function Choice<V extends string>({ label, ...props }: Props<V>) {
+export function Choice<V extends string>({ label, error, ...props }: Props<V>) {
+  const { around, message } = useError(error)
   return (
-    <div className="flex flex-col items-start gap-s1">
+    <div ref={around} className="flex flex-col items-start gap-s1">
       {/* The kit gives the group the same name. */}
       <span aria-hidden>{label}</span>
       <Segmented label={label} className="*:min-h-tap max-phone:*:px-s2" {...props} />
+      {message}
     </div>
   )
 }
 
 /** One of many options, or of long ones. */
-export function Pick<V extends string>({ label, ...props }: Props<V>) {
+export function Pick<V extends string>({ label, error, ...props }: Props<V>) {
+  const { around, message } = useError(error)
   return (
-    <label className="flex flex-col gap-s1">
-      <span>{label}</span>
-      <Select label={label} className="[&>select]:min-h-tap" {...props} />
-    </label>
+    <div ref={around} className="flex flex-col gap-s1">
+      <label className="flex flex-col gap-s1">
+        <span>{label}</span>
+        <Select label={label} className="[&>select]:min-h-tap" {...props} />
+      </label>
+      {message}
+    </div>
   )
 }
 
@@ -86,4 +111,6 @@ export const Wrong = ({ id, children }: { id?: string; children: string }) => (
   <p id={id} role="alert" className="text-sm text-bad">{children}</p>
 )
 
-export const Action = ({ className, ...props }: ButtonProps) => <Button className={cn("min-h-tap", className)} {...props} />
+export const Action = ({ className, ...props }: ButtonProps) => (
+  <Button className={cn("min-h-tap aria-disabled:cursor-not-allowed aria-disabled:opacity-50", className)} {...props} />
+)

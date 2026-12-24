@@ -12,6 +12,7 @@
   background: var(--bg); border-bottom: 1px solid var(--border);
 }
 .picture { position: relative; aspect-ratio: 16 / 9; overflow: hidden; outline: 1px solid var(--border); border-radius: 10px; background: var(--surface-raised); }
+.picture:focus-visible { outline: 2px solid var(--accent); }
 .frame { display: block; width: 100%; height: 100%; border: 0; }
 /* Over the picture, whenever that isn't of what the form says. */
 .cover { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 0.25rem; padding: 0.25rem 0.5rem; background: var(--surface-raised); color: var(--text-muted); font-size: 0.75rem; line-height: 1rem; text-align: center; }

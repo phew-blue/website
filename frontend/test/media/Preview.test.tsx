@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { MediaShell } from "@/components/media/MediaShell"
 import { Preview } from "@/components/media/Preview"
+import { Field } from "@/components/media/field"
 import type { IdentDetails, JobRequest } from "@/lib/media/types"
 import { fakeBrowser } from "./browser"
 import { evs } from "./options"
@@ -21,6 +22,7 @@ beforeEach(() => {
   service = fakeService()
   service.replies["GET /me"] = { user: "sam" }
   browser = fakeBrowser()
+  Element.prototype.scrollIntoView = vi.fn()
 })
 afterEach(() => {
   cleanup()
@@ -115,6 +117,8 @@ describe("the picture", () => {
 })
 
 describe("a picture that doesn't load", () => {
+  /** Not the shell's button of that name, above the page. */
+  const again = () => within(screen.getByText(FAILED).parentElement!).getByRole("button", { name: "Try again" })
   const ways: [string, () => Promise<unknown>][] = [
     ["a page without a drawing", () => browser.load(() => ({}))],
     ["a page of another site", () => browser.load(() => { throw new DOMException("cross-origin", "SecurityError") })],
@@ -140,6 +144,31 @@ describe("a picture that doesn't load", () => {
     await browser.load()
     browser.tick(0)
     expect(shown()).toEqual([0])
+  })
+
+  it.each([
+    ["it is pressed", () => fireEvent.click(again())],
+    ["the service is back", () => {
+      fireEvent(window, new Event("focus"))
+      return settled()
+    }],
+  ])("keeps the focus at the picture when Try again goes because %s", async (_, go) => {
+    await open()
+    service.replies["GET /me"] = "down"
+    await browser.load(() => ({}))
+    await settled()
+    again().focus()
+    await go()
+    expect(screen.queryByText(FAILED)).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole("group", { name: "Preview" }))
+  })
+
+  it("leaves the focus alone when it was elsewhere", async () => {
+    await open()
+    await browser.load(() => ({}))
+    screen.getByLabelText("Typed").focus()
+    fireEvent.click(button("Try again"))
+    expect(document.activeElement).toBe(screen.getByLabelText("Typed"))
   })
 
   it("gives it the whole ten seconds, and no longer than it needs", async () => {
@@ -250,6 +279,23 @@ describe("the sound", () => {
     fireEvent.click(button("Play with sound"))
     expect(browser.sound.played).toEqual([])
     expect(screen.getByText("Type a name first.")).toBeTruthy()
+  })
+
+  it("goes to the field that is wrong, where there is a form", async () => {
+    const onProblem = vi.fn()
+    render(
+      <MediaShell current="idents">
+        <Preview request={ident({ name: "" })} sound onProblem={onProblem} />
+        <Field name="details.name"><input aria-label="Name" /></Field>
+      </MediaShell>,
+    )
+    await settled()
+    fireEvent.click(button("Play with sound"))
+    expect(browser.sound.played).toEqual([])
+    expect(onProblem).toHaveBeenLastCalledWith({ field: "details.name", message: "Type a name first." })
+    expect(document.activeElement).toBe(screen.getByLabelText("Name"))
+    // Said at the field, and only there.
+    expect(screen.queryByText("Type a name first.")).toBeNull()
   })
 
   it("says when it didn't load", async () => {

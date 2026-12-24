@@ -3,11 +3,16 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { soundUrl } from "@/lib/media/api"
 import { check } from "@/lib/media/details"
 import type { JobRequest } from "@/lib/media/types"
+import { goToProblem, type Problem } from "./field"
 import { useMedia } from "./MediaShell"
 import { isConnected } from "./useClip"
 
-/** The sound of a request, for an audio element with these events. It stops at any change to the request. */
-export function useSound(request: JobRequest) {
+/**
+ * The sound of a request, for an audio element with these events. It stops at
+ * any change to the request. What keeps it from playing is shown at its field
+ * by onProblem, or else said here.
+ */
+export function useSound(request: JobRequest, onProblem?: (problem: Problem) => void) {
   const { options, report } = useMedia()
   const audio = useRef<HTMLAudioElement>(null)
   const [on, setOn] = useState(false)
@@ -41,7 +46,10 @@ export function useSound(request: JobRequest) {
   const play = () => {
     const problem = check(request, options)
     // The file settings can be wrong and still have a sound.
-    if (problem?.field.startsWith("details.")) return setSaid(problem.message)
+    if (problem?.field.startsWith("details.")) {
+      if (!onProblem || !goToProblem(problem, onProblem)) setSaid(problem.message)
+      return
+    }
     const element = audio.current!
     const which = ++turn.current
     element.src = soundUrl(request)

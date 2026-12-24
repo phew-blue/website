@@ -1,20 +1,29 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 
 import { DRAW_URL } from "@/lib/media/api"
 import type { JobRequest } from "@/lib/media/types"
 import { Action } from "./controls"
+import type { Problem } from "./field"
 import styles from "./Preview.module.css"
 import { useClip, type Prepared } from "./useClip"
 import { useSound } from "./useSound"
 
+interface Props {
+  request: JobRequest
+  sound: boolean
+  /** Told what to show at a field when that keeps the sound from playing. Without it, the preview says so itself. */
+  onProblem?: (problem: Problem) => void
+}
+
 /** The picture of a video, moving, and its sound if it has one. */
-export function Preview({ request, sound }: { request: JobRequest; sound: boolean }) {
+export function Preview({ request, sound, onProblem }: Props) {
   const key = JSON.stringify(request)
   const place = useRef<HTMLDivElement>(null)
+  const picture = useRef<HTMLDivElement>(null)
   const { clip, failed, onLoad, fail, retry } = useClip()
-  const { audio, events, on, seconds, said, play, stop } = useSound(request)
+  const { audio, events, on, seconds, said, play, stop } = useSound(request, onProblem)
   const visible = useVisible(place)
   const still = useStill()
   const [prepared, setPrepared] = useState<Prepared>()
@@ -51,17 +60,12 @@ export function Preview({ request, sound }: { request: JobRequest; sound: boolea
 
   return (
     <div className={styles.preview} ref={place}>
-      <div className={styles.picture}>
+      <div ref={picture} role="group" aria-label="Preview" tabIndex={-1} className={styles.picture}>
         {!failed && (
           // A frame swallows taps, and would stop a finger from scrolling the page.
           <iframe onLoad={onLoad} src={DRAW_URL} title="Preview" tabIndex={-1} className={styles.frame} style={{ pointerEvents: "none" }} />
         )}
-        {failed && (
-          <div className={styles.cover}>
-            <p role="status">The preview didn&apos;t load.</p>
-            <Action onClick={retry}>Try again</Action>
-          </div>
-        )}
+        {failed && <Failed retry={retry} picture={picture} />}
         {!failed && prepared && "error" in prepared && <p className={styles.cover}>{prepared.error.message}</p>}
       </div>
       {sound && (
@@ -71,6 +75,22 @@ export function Preview({ request, sound }: { request: JobRequest; sound: boolea
         </div>
       )}
       <audio ref={audio} {...events} />
+    </div>
+  )
+}
+
+/** Over the picture until it is tried again, by a press or by itself. The focus then stays at the picture. */
+function Failed({ retry, picture }: { retry: () => void; picture: React.RefObject<HTMLElement | null> }) {
+  const button = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    const [from, to] = [button.current, picture.current]
+    // Runs just before the button is taken off the page.
+    return () => { if (document.activeElement === from) to?.focus({ preventScroll: true }) }
+  }, [picture])
+  return (
+    <div className={styles.cover}>
+      <p role="status">The preview didn&apos;t load.</p>
+      <Action ref={button} onClick={retry}>Try again</Action>
     </div>
   )
 }

@@ -80,6 +80,11 @@ export const options = {
       output: { size: "1080", rate: "50p", codec: "h264", wrap: "mp4", channels: "2", layout: "one", bits: "16", level: "-18" },
     },
     {
+      id: "hyperdeck",
+      label: "HyperDeck",
+      output: { size: "1080", rate: "50p", codec: "proreshq", wrap: "mov", channels: "auto", layout: "one", bits: "24", level: "-18" },
+    },
+    {
       id: "evs",
       label: "EVS",
       output: { size: "1080", rate: "50i", codec: "xdcam", wrap: "mxf", channels: "auto", layout: "split", bits: "24", level: "-18" },

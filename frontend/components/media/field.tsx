@@ -30,6 +30,14 @@ export function Field({ name, problem = null, children }: Props) {
   )
 }
 
+/** Shows a problem at its field and goes there. False if the field isn't on the page. */
+export function goToProblem(problem: Problem, onProblem: (problem: Problem) => void): boolean {
+  if (!focusField(problem.field)) return false
+  // At its full height, message included, before it is scrolled to.
+  flushSync(() => onProblem(problem))
+  return focusField(problem.field)
+}
+
 /**
  * Goes to a field of the form, opening the settings it is folded away in.
  * False if it isn't on the page. The header and the preview leave room for it:

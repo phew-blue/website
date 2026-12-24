@@ -104,6 +104,8 @@ describe("settle", () => {
     expect(settle({} as Output, options, ident(8))).toEqual(phone)
     expect(settle({ ...evs, codec: "old" }, options, ident(8))).toEqual(phone)
     expect(settle({ ...evs, bits: "8" }, options, ident(8))).toEqual(phone)
+    // The timecode was typed, and doesn't depend on any of it.
+    expect(settle({ ...evs, codec: "old", tc: "10:00:00:00" }, options, ident(8))).toEqual({ ...phone, tc: "10:00:00:00" })
   })
 
   // From every setting that can be made, change each field to every value.

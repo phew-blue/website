@@ -50,7 +50,7 @@ export function IdentForm() {
 
   return (
     <div className={styles.layout}>
-      <Preview request={request} sound />
+      <Preview request={request} sound onProblem={onProblem} />
       <div className={styles.form}>
         <Field name="details.name">
           <Text
@@ -71,23 +71,36 @@ export function IdentForm() {
             error={messageAt(problem, "details.say")}
           />
         </Field>
-        <Field name="details.tracks" problem={problem}>
+        <Field name="details.tracks">
           <Pick
             label="Audio tracks"
             value={String(form.tracks)}
             options={tracks.map((n) => ({ value: n, label: n }))}
             onChange={(n) => change({ tracks: Number(n) })}
+            error={messageAt(problem, "details.tracks")}
           />
         </Field>
         <Field name="details.colour" problem={problem}>
           <ColourPicker value={colour} colours={options.colours} onPick={(hex) => change({ colour: hex })} />
         </Field>
-        <Field name="details.logoSize" problem={problem}>
-          <Choice label="Logo size" value={form.logoSize} options={LOGO_SIZES} onChange={(logoSize) => change({ logoSize })} />
+        <Field name="details.logoSize">
+          <Choice
+            label="Logo size"
+            value={form.logoSize}
+            options={LOGO_SIZES}
+            onChange={(logoSize) => change({ logoSize })}
+            error={messageAt(problem, "details.logoSize")}
+          />
         </Field>
         {form.logoSize !== "none" && (
-          <Field name="details.logoPos" problem={problem}>
-            <Choice label="Logo position" value={form.logoPos} options={LOGO_POSITIONS} onChange={(logoPos) => change({ logoPos })} />
+          <Field name="details.logoPos">
+            <Choice
+              label="Logo position"
+              value={form.logoPos}
+              options={LOGO_POSITIONS}
+              onChange={(logoPos) => change({ logoPos })}
+              error={messageAt(problem, "details.logoPos")}
+            />
           </Field>
         )}
         <OutputSettings

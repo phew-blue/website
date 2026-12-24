@@ -91,10 +91,10 @@ function isKnown(o: Output, options: Options): boolean {
  * does. Another codec is never of lower quality while one
  * as good exists; then it keeps the file type, then it is the nearest in
  * quality, then of the same group, then the first listed. Settings it doesn't
- * know become the first preset's.
+ * know become the first preset's, all but the timecode.
  */
 export function settle(o: Output, options: Options, need: Need): Output {
-  const start = isKnown(o, options) ? o : options.presets[0].output
+  const start = isKnown(o, options) ? o : { ...options.presets[0].output, ...(o.tc && { tc: o.tc }) }
   const tb = options.rates.find((r) => r.id === start.rate)?.tb
   const now = options.codecs.find((c) => c.id === start.codec)
   let best: ReturnType<typeof possible>[number] | undefined

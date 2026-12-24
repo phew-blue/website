@@ -171,6 +171,10 @@ describe("reading", () => {
       label: text,
       output: { size: text, rate: text, codec: text, wrap: text, channels: text, layout: text, bits: text, level: text },
     })
+    expect(options.presets.map((p: { label: string }) => p.label)).toEqual(["Phone", "HyperDeck", "EVS"])
+    expect(options.presets[1].output).toMatchObject({
+      size: "1080", rate: "50p", codec: "proreshq", wrap: "mov", layout: "one", bits: "24",
+    })
   })
 
   it("has every size, rate and codec there is", async () => {

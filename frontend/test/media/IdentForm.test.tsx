@@ -147,6 +147,13 @@ describe("a problem", () => {
     expect(within(field).queryByRole("alert")).toBeNull()
   })
 
+  it("is shown there by Play with sound too", async () => {
+    await open()
+    fireEvent.click(screen.getByRole("button", { name: "Play with sound" }))
+    expect(within(box("Name").closest<HTMLElement>("[data-field]")!).getByRole("alert").textContent).toBe("Type a name first.")
+    expect(document.activeElement).toBe(box("Name"))
+  })
+
   it.each([
     ["details.say", "Say it as"], ["details.tracks", "Audio tracks"], ["details.colour", "Colour"],
     ["details.logoSize", "Logo size"], ["details.logoPos", "Logo position"], ["output.tc", "Timecode starts at"],

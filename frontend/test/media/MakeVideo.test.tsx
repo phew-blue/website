@@ -124,7 +124,7 @@ describe("the estimate", () => {
     service.replies["POST /estimate"] = estimate({ fits: false })
     const change = await open()
     await wait(400)
-    expect(screen.getByText("There isn't room for this file.")).toBeTruthy()
+    expect(screen.getByRole("alert").textContent).toBe("There isn't room for this file.")
     expect(button().disabled).toBe(true)
     change(ident("Smaller"))
     expect(button().disabled).toBe(false)
@@ -168,13 +168,47 @@ describe("making it", () => {
     let answer!: (r: Response) => void
     service.replies["POST /jobs"] = () => new Promise<Response>((resolve) => { answer = resolve })
     await open()
+    button().focus()
     act(() => { button().click(); button().click() })
-    expect(button().disabled).toBe(true)
+    // Marked as off, but it keeps the focus.
+    expect([button().getAttribute("aria-disabled"), button().disabled]).toEqual(["true", false])
+    expect(document.activeElement).toBe(button())
     await settled()
+    await make()
     expect(service.sent("/jobs")).toHaveLength(1)
     answer(Response.json({ id: "1", title: "Red", state: "waiting", request: ident() }))
     await settled()
-    expect(button().disabled).toBe(false)
+    expect(button().getAttribute("aria-disabled")).toBeNull()
+  })
+
+  it("makes one video of a double tap with an immediate answer, and another when asked a second later", async () => {
+    await open()
+    await make()
+    await wait(300)
+    await make()
+    await wait(699)
+    await make()
+    expect(service.sent("/jobs")).toHaveLength(1)
+    await wait(1)
+    await make()
+    expect(service.sent("/jobs")).toHaveLength(2)
+  })
+
+  it("can be pressed again at once after a refusal", async () => {
+    service.replies["POST /jobs"] = refuses("Six videos are already waiting.", { code: "queue_full", status: 429 })
+    await open()
+    await make()
+    await make()
+    expect(service.sent("/jobs")).toHaveLength(2)
+  })
+
+  it("says that it is made in a place that was there before, so that it is heard", async () => {
+    await open()
+    const place = button().parentElement!.querySelector("[role=status]")!
+    expect(place.textContent).toBe("")
+    expect(place.className).not.toContain("hidden")
+    await make()
+    expect(place.textContent).toBe("Making “Red”.")
   })
 
   it("sends nothing with a problem, but goes to its field", async () => {

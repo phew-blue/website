@@ -28,6 +28,21 @@ describe("the controls", () => {
     expect(pick).toHaveBeenCalledWith("b")
   })
 
+  it.each([
+    ["Choice", Choice, "radiogroup"],
+    ["Pick", Pick, "combobox"],
+  ] as const)("%s: an error under it that is tied to it, until it is put right", (_, Control, role) => {
+    const page = (error?: string) => <Control label="Codec" value="a" options={options} onChange={() => {}} error={error} />
+    const { rerender } = render(page("Not that one."))
+    const control = screen.getByRole(role, { name: "Codec" })
+    const told = () => [control.getAttribute("aria-invalid"), control.getAttribute("aria-describedby")]
+    expect(screen.getByRole("alert").textContent).toBe("Not that one.")
+    expect(told()).toEqual(["true", screen.getByRole("alert").id])
+    rerender(page())
+    expect(told()).toEqual([null, null])
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
   it("Action: a button, or a link that looks like one", () => {
     const go = vi.fn()
     render(<><Action onClick={go}>Go</Action><Action asChild><a href="/x">Leave</a></Action></>)

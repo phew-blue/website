@@ -85,8 +85,14 @@ export function OutputSettings({ value, onChange, need, problem }: Props) {
   }, [need.kind, need.tracks, need.toTime])
 
   const pick = (key: Exclude<keyof Output, "tc">, label: string, list: Option[]) => (
-    <Field name={`output.${key}`} problem={problem}>
-      <Pick label={label} value={value[key]} options={list} onChange={(v) => change({ ...value, [key]: v })} />
+    <Field name={`output.${key}`}>
+      <Pick
+        label={label}
+        value={value[key]}
+        options={list}
+        onChange={(v) => change({ ...value, [key]: v })}
+        error={messageAt(problem, `output.${key}`)}
+      />
     </Field>
   )
   const isMix = value.wrap === "mp4"

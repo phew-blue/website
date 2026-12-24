@@ -177,6 +177,7 @@ describe("a problem", () => {
     const control = screen.getByLabelText(label, { selector: "input, select" })
     expect(document.activeElement).toBe(control)
     expect(within(control.closest<HTMLElement>("[data-field]")!).getByRole("alert").textContent).toBe("Not like that.")
+    expect(document.getElementById(control.getAttribute("aria-describedby")!)!.textContent).toBe("Not like that.")
   })
 
   it("has nowhere to go for a field that isn't there", async () => {

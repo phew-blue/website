@@ -1,14 +1,14 @@
 "use client"
 
 import { useEffect, useId, useRef, useState } from "react"
-import { flushSync } from "react-dom"
 
 import { api, ApiError, isRefusal } from "@/lib/media/api"
 import type { Estimate, JobRequest } from "@/lib/media/types"
 import { bytes, roughly } from "@/lib/media/when"
 import { Action, Wrong } from "./controls"
-import { focusField, type Problem } from "./field"
+import { goToProblem, type Problem } from "./field"
 import { DOWN, useMedia } from "./MediaShell"
+import { useOnce } from "./useOnce"
 
 /** How long the form has to be left alone before its size is worked out. */
 const PAUSE = 400
@@ -32,7 +32,7 @@ export function MakeVideo({ request, check, onProblem }: Props) {
   const [answer, setAnswer] = useState<{ key: string; estimate?: Estimate; refusal?: string }>()
   const [outcome, setOutcome] = useState<{ key: string; made?: string; refusal?: string }>()
   const [sending, setSending] = useState(false)
-  const busy = useRef(false)
+  const once = useOnce()
   const about = useId()
 
   useEffect(() => {
@@ -55,36 +55,30 @@ export function MakeVideo({ request, check, onProblem }: Props) {
     // key stands for the request, and for what check says of it.
   }, [key, connection, signedOut, report])
 
-  const make = async () => {
-    if (busy.current) return
+  const make = () => once(async () => {
     const problem = check()
-    if (problem) return goTo(problem)
+    if (problem) {
+      goToProblem(problem, onProblem)
+      return false
+    }
     onProblem(null)
     setOutcome(undefined)
-    busy.current = true
     setSending(true)
     try {
       const job = await api.make(request)
       jobs.add(job)
       setOutcome({ key: latest.current, made: job.title })
+      return true
     } catch (e) {
       // What has been changed since isn't the field's problem any more.
-      const shown = isRefusal(e) && e.field && latest.current === key && goTo({ field: e.field, message: e.message })
+      const shown = isRefusal(e) && e.field && latest.current === key && goToProblem({ field: e.field, message: e.message }, onProblem)
       if (!shown) setOutcome({ key: latest.current, refusal: ownWords(e) })
       if (!isRefusal(e)) report(e)
+      return false
     } finally {
-      busy.current = false
       setSending(false)
     }
-  }
-
-  /** False if the field isn't on the page. */
-  const goTo = (problem: Problem) => {
-    if (!focusField(problem.field)) return false
-    // At its full height, message included, before it is scrolled to.
-    flushSync(() => onProblem(problem))
-    return focusField(problem.field)
-  }
+  })
 
   const { estimate, refusal } = answer?.key === key ? answer : {}
   const result = outcome?.key === key ? outcome : undefined
@@ -101,19 +95,22 @@ export function MakeVideo({ request, check, onProblem }: Props) {
         variant="primary"
         className="w-full"
         aria-describedby={about}
-        disabled={sending || estimate?.fits === false}
+        // Not disabled, which would drop the focus.
+        aria-disabled={sending || undefined}
+        disabled={estimate?.fits === false}
         onClick={() => void make()}
       >
         {sending ? "Sending…" : "Make video"}
       </Action>
       {result?.refusal && <Wrong>{result.refusal}</Wrong>}
-      <p role="status" className="text-sm empty:hidden">{result?.made && `Making “${result.made}”.`}</p>
+      {/* There from the start, or what it says later isn't heard. Empty, it takes no room. */}
+      <p role="status" className="text-sm empty:-mt-s3">{result?.made && `Making “${result.made}”.`}</p>
     </div>
   )
 }
 
 function Size({ bytes: size, seconds, warn, fits, startAt }: Estimate) {
-  if (!fits) return <span className="text-bad">There isn&apos;t room for this file.</span>
+  if (!fits) return <span role="alert" className="text-bad">There isn&apos;t room for this file.</span>
   const words = [
     warn ? `This is a big file: about ${bytes(size)}.` : `About ${bytes(size)}.`,
     `Takes ${roughly(seconds)}.`,
