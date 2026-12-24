@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "next dev",
-    "build": "next build && touch out/.keep",
+    "build": "rm -rf public/_img && next build && touch out/.keep",
     "check-types": "tsc --noEmit",
     "test": "vitest run",
     "verify": "pnpm run check-types && pnpm run brand-check && pnpm run build",
@@ -32,11 +32,13 @@
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.5.0",
     "unified": "^11.0.5",
+    "unist-util-visit": "^5.0.0",
     "yaml": "^2.9.1",
     "zod": "^4.3.6"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
+    "@types/hast": "^3.0.4",
     "@types/node": "^24.0.0",
     "@types/react": "^19",
     "@types/react-dom": "^19",

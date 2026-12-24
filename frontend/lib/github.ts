@@ -152,6 +152,9 @@ function toRelease(r: GhRelease): Release {
   }
 }
 
+/** How long one GitHub call may take. */
+const TIMEOUT_MS = 15_000
+
 /**
  * One repo's data from a GitHub-shaped API. Never throws: whatever is missing
  * comes back as null or empty, and the caller shows what it has.
@@ -161,12 +164,15 @@ export async function fetchRepoData(
   repoSlug: string,
   headers: Record<string, string> = {},
 ): Promise<RepoData> {
-  const init = { headers: { Accept: 'application/vnd.github+json', ...headers } }
+  const get = (url: string) => fetch(url, {
+    headers: { Accept: 'application/vnd.github+json', ...headers },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  })
 
   try {
     const [repoRes, releasesRes] = await Promise.all([
-      fetch(`${apiBase}/${repoSlug}`, init),
-      fetch(`${apiBase}/${repoSlug}/releases?per_page=${MAX_RELEASES}`, init),
+      get(`${apiBase}/${repoSlug}`),
+      get(`${apiBase}/${repoSlug}/releases?per_page=${MAX_RELEASES}`),
     ])
 
     // Failures here degrade silently into a page with no versions, which looks

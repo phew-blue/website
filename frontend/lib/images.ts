@@ -1,5 +1,7 @@
+import "server-only"
+
 import { createHash } from "node:crypto"
-import { existsSync } from "node:fs"
+import { existsSync, statSync } from "node:fs"
 import { copyFile, mkdir, readFile, rename } from "node:fs/promises"
 import path from "node:path"
 import sharp from "sharp"
@@ -10,8 +12,27 @@ import sharp from "sharp"
  * them for good.
  */
 
-const OUT = path.join(process.cwd(), "public/_img")
+const ROOT = process.cwd()
+const OUT = path.join(ROOT, "public/_img")
 const QUALITY = 80
+const TYPES = [".avif", ".jpeg", ".jpg", ".png", ".svg", ".webp"]
+
+export const isFile = (file: string) => statSync(file, { throwIfNoEntry: false })?.isFile() ?? false
+
+/**
+ * The full path of an image named in a content file, either relative to that
+ * file's folder or as `@assets/...`. Throws unless it is there to be used.
+ */
+export function resolveImage(value: string, dir: string): string {
+  if (!value) throw new Error("the image has no path")
+  const file = value.startsWith("@assets/")
+    ? path.join(ROOT, "assets", value.slice("@assets/".length))
+    : path.resolve(dir, value)
+  if (!isFile(file)) throw new Error(`no such image: ${value}`)
+  if (!TYPES.includes(path.extname(file).toLowerCase()))
+    throw new Error(`not an image type the site can use (${TYPES.join(", ")}): ${value}`)
+  return file
+}
 
 export interface ResponsiveImage {
   /** The image at its full width. */
@@ -33,7 +54,7 @@ export async function responsive(file: string, widths: number[]): Promise<Respon
   const { ext, name } = path.parse(file)
   const { width, height } = (await sharp(source).metadata()).autoOrient
 
-  if (ext === ".svg") {
+  if (ext.toLowerCase() === ".svg") {
     const src = await write(`${name}-${hash(source)}.svg`, tmp => copyFile(file, tmp))
     return { src, srcSet: "", width, height }
   }
@@ -69,5 +90,5 @@ async function write(name: string, make: (tmp: string) => Promise<unknown>): Pro
     await make(tmp)
     await rename(tmp, dest)
   }
-  return `/_img/${name}`
+  return `/_img/${encodeURIComponent(name)}`
 }

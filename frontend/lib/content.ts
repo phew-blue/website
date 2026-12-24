@@ -1,8 +1,12 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs"
+import "server-only"
+
+import { readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import matter from "gray-matter"
 import { parse as parseYaml } from "yaml"
 import { z } from "zod"
+
+import { resolveImage } from "./images"
 
 /*
  * The site's content: Markdown and YAML in content/, read at build time. A
@@ -13,17 +17,15 @@ import { z } from "zod"
 const ROOT = process.cwd()
 const folder = (name: string) => path.join(ROOT, "content", name)
 
-/**
- * An image, given relative to the content file or as `@assets/...`. Loads as
- * the file's full path, ready for `responsive` in images.ts.
- */
+/** An image, loaded as the file's full path, ready for `responsive`. */
 const image = (dir: string) =>
   z.string().transform((value, ctx) => {
-    const file = value.startsWith("@assets/")
-      ? path.join(ROOT, "assets", value.slice("@assets/".length))
-      : path.resolve(dir, value)
-    if (!existsSync(file)) ctx.addIssue({ code: "custom", message: `no such image: ${value}` })
-    return file
+    try {
+      return resolveImage(value, dir)
+    } catch (err) {
+      ctx.addIssue({ code: "custom", message: (err as Error).message })
+      return z.NEVER
+    }
   })
 
 const bootSequenceSchema = z.strictObject({
@@ -89,9 +91,11 @@ const portfolioSchema = (dir: string) => z.strictObject({
   featured: z.boolean().default(false),
 })
 
-/** `id` is the file's name without its extension, and the last part of its address. */
 interface Entry<T> {
+  /** The file's name without its extension, and the last part of its address. */
   id: string
+  /** The file's full path. For the build only: don't pass it to a client component. */
+  file: string
   data: T
   /** The Markdown below the front matter; empty for YAML files. */
   body: string
@@ -104,17 +108,19 @@ export type Portfolio = Entry<z.output<ReturnType<typeof portfolioSchema>>>
 
 /** Every file with this extension in the folder, checked, in order of id. */
 function load<T>(dir: string, ext: ".md" | ".yaml", schema: z.ZodType<T>): Entry<T>[] {
-  return readdirSync(dir)
+  return readdirSync(dir, { recursive: true, encoding: "utf8" })
     .filter(name => name.endsWith(ext))
     .sort()
     .map(name => {
       const file = path.join(dir, name)
+      if (path.dirname(name) !== ".") throw new Error(`${path.relative(ROOT, file)}: content can't be in a subfolder`)
       const text = readFileSync(file, "utf8")
       try {
-        const { data, content } = ext === ".md" ? matter(text) : { data: parseYaml(text), content: "" }
+        // The {} turns off gray-matter's cache, which forgets a YAML error the second time round.
+        const { data, content } = ext === ".md" ? matter(text, {}) : { data: parseYaml(text), content: "" }
         const checked = schema.safeParse(data)
         if (!checked.success) throw new Error(z.prettifyError(checked.error))
-        return { id: path.basename(name, ext), data: checked.data, body: content }
+        return { id: path.basename(name, ext), file, data: checked.data, body: content }
       } catch (err) {
         throw new Error(`${path.relative(ROOT, file)}: ${err instanceof Error ? err.message : err}`)
       }

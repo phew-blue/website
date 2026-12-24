@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -43,6 +43,7 @@ describe("the real content", () => {
     const [scan, wallpaper] = software()
     expect(scan.body).toContain("## What it does")
     expect(scan.body).not.toContain("displayName")
+    expect(scan.file).toBe(join(process.cwd(), "content/software/scan.md"))
     expect(wallpaper.data.install).toEqual([])
   })
 })
@@ -63,9 +64,32 @@ describe("a file with a mistake", () => {
     expect(() => bootSequences(dir)).toThrow(/odd\.yaml[^]*lable/)
   })
 
-  it("names a missing image", () => {
-    const dir = folder("noimage.md", '---\nrepo: "a/b"\ndisplayName: "x"\nicon: "./gone.svg"\n---\n')
-    expect(() => software(dir)).toThrow(/noimage\.md[^]*gone\.svg[^]*icon/)
+  it.each([
+    ["a missing image", "./gone.svg"],
+    ["an empty image", ""],
+    ["a folder as an image", "./pictures"],
+    ["another kind of file as an image", "./badimage.md"],
+  ])("names %s", (_, icon) => {
+    const dir = folder("badimage.md", `---\nrepo: "a/b"\ndisplayName: "x"\nicon: "${icon}"\n---\n`)
+    mkdirSync(join(dir, "pictures"))
+    expect(() => software(dir)).toThrow(/badimage\.md: [^]*image[^]*at icon/)
+  })
+
+  it("reports a YAML mistake every time, not just the first", () => {
+    const dir = folder("yaml.md", '---\nrepo: "a/b\n---\n')
+    const load = () => {
+      try { software(dir) } catch (err) { return String(err) }
+    }
+    const first = load()
+    expect(first).toMatch(/yaml\.md: [^]*unexpected end of the stream/)
+    expect(load()).toBe(first)
+  })
+
+  it("names a file in a subfolder rather than skip it", () => {
+    const dir = folder("fine.md", '---\nrepo: "a/b"\ndisplayName: "x"\n---\n')
+    mkdirSync(join(dir, "2026"))
+    writeFileSync(join(dir, "2026/lost.md"), "")
+    expect(() => software(dir)).toThrow(/2026\/lost\.md[^]*subfolder/)
   })
 })
 

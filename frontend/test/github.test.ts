@@ -144,6 +144,33 @@ describe("buildRepoData", () => {
   })
 })
 
+/** A fetch that never answers, and only ends when its timeout does. */
+function hang() {
+  const timeouts: AbortController[] = []
+  const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+    timeouts.push(new AbortController())
+    return timeouts.at(-1)!.signal
+  })
+  fetchMock.mockImplementation((_, init) => new Promise((_, reject) => {
+    init.signal.addEventListener("abort", () => reject(init.signal.reason))
+  }))
+  return { timeout, expire: () => timeouts.forEach(t => t.abort(new DOMException("timed out", "TimeoutError"))) }
+}
+
+describe.each([
+  ["buildRepoData", buildRepoData, "o/slow-build"],
+  ["liveRepoData", liveRepoData, "o/slow-live"],
+])("%s when GitHub doesn't answer", (_, get, repo) => {
+  it("gives up after 15 seconds with the empty shape and a warning", async () => {
+    const { timeout, expire } = hang()
+    const data = get(repo)
+    expect(timeout.mock.calls).toEqual([[15_000], [15_000]])
+    expire()
+    expect(await data).toEqual(empty(repo))
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(repo))
+  })
+})
+
 describe("liveRepoData", () => {
   it("asks this site's own mirror, never with a token", async () => {
     vi.stubEnv("GITHUB_TOKEN", "test-token")
