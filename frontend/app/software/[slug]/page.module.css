@@ -2,7 +2,7 @@
 .name { display: flex; align-items: center; gap: 1rem; }
 .name :global(.app-icon) { width: 56px; height: 56px; border-radius: 13px; }
 .name h1 { min-width: 0; overflow-wrap: anywhere; }
-.desc { font-size: 1.125rem; line-height: 1.625rem; color: var(--text-muted); max-width: 44rem; }
+.desc { font-size: 1.125rem; line-height: 1.625rem; color: var(--text-muted); }
 
 .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 1.5rem 1rem; margin-top: 2.5rem; }
 .shot img { width: 100%; height: auto; border-radius: 16px; border: 1px solid var(--border); }

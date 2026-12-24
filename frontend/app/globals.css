@@ -128,7 +128,7 @@
   .cl-type--chore { color: var(--text-muted); }
 
   /* Rendered Markdown: the software and blog pages. */
-  .prose { max-width: 44rem; line-height: 1.7; }
+  .prose { line-height: 1.7; }
   .prose > * + * { margin-top: 1rem; }
   .prose > * + h2 { margin-top: 2.5rem; }
   .prose h3 { font-size: 1.125rem; }
