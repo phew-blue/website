@@ -1,0 +1,588 @@
+/*
+ * A stand-in for the video service behind /media, to build and try the pages
+ * without it. It serves the built pages and the service's API on one port, and
+ * keeps its videos in memory. Every video, preview and sound it gives is the
+ * same small sample, whatever was asked for. None of this is in the site.
+ *
+ *   pnpm build && pnpm run media [--port 7781] [--host 0.0.0.0] [--origin https://...]
+ *
+ * It listens on this machine only, unless --host says otherwise. --origin is
+ * the address the browser sees, if something in front of it changes that.
+ *
+ * Add ?standin=<switch> to any address to try something out; it is kept in a
+ * cookie until ?standin=off:
+ *   signed-out  the login has run out
+ *   down        there is no service
+ *   slow        every answer takes three seconds
+ *   nospace     there is no room for another video
+ * ?standin=restart happens once: whatever wasn't finished has failed.
+ *
+ * The samples were made with ffmpeg:
+ *   ffmpeg -f lavfi -i color=c=0x20262e:s=960x540:r=25:d=2 -f lavfi -i color=c=0x7fb0c8:s=96x96:r=25:d=2 \
+ *     -f lavfi -i sine=f=440:r=44100:d=2 \
+ *     -filter_complex "[0][1]overlay=x=(W-w)*t/2:y=(H-h)/2:shortest=1,format=yuv420p[v]" -map "[v]" -map 2:a \
+ *     -af volume=0.3 -ac 2 -c:v libx264 -profile:v main -crf 32 -preset veryslow -c:a aac -b:a 32k \
+ *     -movflags +faststart -fflags +bitexact -flags:v +bitexact -flags:a +bitexact media-sample.mp4
+ *   ffmpeg -f lavfi -i sine=f=440:r=8000:d=1 -af volume=0.3 -ac 2 -c:a pcm_s16le \
+ *     -fflags +bitexact -flags:a +bitexact media-sample.wav
+ */
+import { createHash, randomBytes } from "node:crypto"
+import { existsSync, readFileSync } from "node:fs"
+import { createServer } from "node:http"
+import path from "node:path"
+import { pathToFileURL } from "node:url"
+import { parseArgs } from "node:util"
+
+import { bytesOf, check, checkSound, clockText, codecName, lengthOf, options, tracksOf } from "./media-rules.mjs"
+
+const API = "/media/api/v1"
+const BODY_LIMIT = 10_000
+const PRIVATE = "private, no-store"
+
+const sample = (name) => readFileSync(path.join(import.meta.dirname, name))
+const VIDEO = sample("media-sample.mp4")
+const SOUND = sample("media-sample.wav")
+
+/* Answers */
+
+/** An error in the API's shape. Its message never repeats what was sent. */
+class Refusal extends Error {
+  constructor(status, code, message, field) {
+    super(message)
+    this.status = status
+    this.body = { error: { code, ...(field && { field }), message } }
+  }
+}
+const notFound = () => new Refusal(404, "not_found", "There is no such video or file.")
+const invalid = ({ field, message }) => new Refusal(400, "invalid", message, field)
+
+function send(res, status, headers, body = "") {
+  res.writeHead(status, { "Content-Length": Buffer.byteLength(body), ...headers })
+  res.end(body)
+}
+const sendJSON = (res, status, body, cache = PRIVATE) =>
+  send(res, status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": cache }, JSON.stringify(body))
+
+/** Sends a file, or the one part of it that was asked for. */
+function sendFile(req, res, data, headers) {
+  const etag = `"${createHash("sha256").update(data).digest("hex").slice(0, 24)}"`
+  const all = { "Accept-Ranges": "bytes", ETag: etag, "Cache-Control": PRIVATE, ...headers }
+  // A part of another version is no use, so then the whole file is sent.
+  const same = [undefined, etag].includes(req.headers["if-range"])
+  const range = req.method === "GET" && same ? partOf(req.headers.range, data.length) : null
+  if (range === null) return send(res, 200, all, data)
+  if (range.from >= data.length || range.to < range.from) {
+    return send(res, 416, { ...all, "Content-Range": `bytes */${data.length}` })
+  }
+  const { from, to } = range
+  send(res, 206, { ...all, "Content-Range": `bytes ${from}-${to}/${data.length}` }, data.subarray(from, to + 1))
+}
+
+/** The first and last byte a Range asks for, or null for one to ignore: none, several, or nonsense. */
+function partOf(header, length) {
+  const [, first, last] = /^bytes=(\d*)-(\d*)$/.exec(header ?? "") ?? []
+  if (!first && !last) return null
+  if (!first) return { from: Math.max(0, length - Number(last)), to: length - 1 }
+  if (last && Number(last) < Number(first)) return null
+  return { from: Number(first), to: last ? Math.min(Number(last), length - 1) : length - 1 }
+}
+
+/* The videos */
+
+const SECOND = 1000
+const DAY = 24 * 3600 * SECOND
+/** How long a new job waits, even with nothing ahead of it. */
+const PICK_UP = 1 * SECOND
+/** Then the states it goes through, with how long each takes. */
+const STATES = [["sound", 2], ["drawing", 3], ["writing", 2], ["preview", 2]]
+const MAKING = STATES.reduce((sum, [, seconds]) => sum + seconds, 0) * SECOND
+
+const VOLUME = 400e9
+/** The room jobs take, going by the estimates and not by the samples that are really sent. */
+const roomFor = (jobs) => jobs.reduce((sum, j) => sum + (j.interrupted ? 0 : j.bytes), 0)
+const KEEP = { count: 15, age: 30 * DAY, space: 200e9 }
+const CLEARED_FOR = 7 * DAY
+
+/**
+ * The jobs, moved on by the clock. Nothing runs in between: each call first
+ * works out what has happened since the last one.
+ */
+class Jobs {
+  #now
+  /** Newest first. */
+  #jobs = []
+  #cleared = []
+  /** When each lane last came free. */
+  #free = { short: 0, long: 0 }
+
+  constructor(now) {
+    this.#now = now
+  }
+
+  #moveOn() {
+    const now = this.#now()
+    for (const lane of ["short", "long"]) {
+      for (const job of this.#unfinished(lane)) {
+        job.startedAt ??= Math.max(job.createdAt + PICK_UP, this.#free[lane])
+        if (job.startedAt + MAKING > now) {
+          if (job.startedAt > now) job.startedAt = null
+          break
+        }
+        job.finishedAt = this.#free[lane] = job.startedAt + MAKING
+      }
+    }
+    this.#clearUp(now)
+  }
+
+  /** Oldest first. */
+  #unfinished = (lane) => this.#jobs.filter((j) => j.lane === lane && j.finishedAt === null).reverse()
+
+  #clearUp(now) {
+    const finished = this.#jobs.filter((j) => j.finishedAt !== null)
+    const clear = (reason) => {
+      const job = finished.pop()
+      this.#jobs.splice(this.#jobs.indexOf(job), 1)
+      this.#cleared.unshift({ title: job.title, at: now, reason })
+    }
+    while (finished.length && now - finished.at(-1).finishedAt > KEEP.age) clear("age")
+    while (finished.length > KEEP.count) clear("count")
+    // One video bigger than that on its own may stay.
+    while (finished.length > 1 && roomFor(finished) > KEEP.space) clear("space")
+    this.#cleared = this.#cleared.filter((c) => now - c.at <= CLEARED_FOR)
+  }
+
+  #find(id) {
+    this.#moveOn()
+    const job = this.#jobs.find((j) => j.id === id)
+    if (!job) throw notFound()
+    return job
+  }
+
+  list() {
+    this.#moveOn()
+    return {
+      jobs: this.#jobs.map((j) => this.#show(j)),
+      cleared: this.#cleared.map(({ title, at, reason }) => ({ title, at: date(at), reason })),
+    }
+  }
+
+  get = (id) => this.#show(this.#find(id))
+
+  fits(bytes) {
+    this.#moveOn()
+    return bytes * 1.1 <= VOLUME - roomFor(this.#jobs)
+  }
+
+  add(request) {
+    this.#moveOn()
+    if (this.#jobs.filter((j) => j.finishedAt === null && j.startedAt === null).length >= options.limits.waiting) {
+      throw new Refusal(429, "queue_full", "Six videos are already waiting. Try again when one is done.")
+    }
+    const { kind, details } = request
+    const job = {
+      id: randomBytes(8).toString("hex"),
+      request,
+      title: titleOf(request),
+      lane: kind === "countdown" && details.seconds > 300 ? "long" : "short",
+      bytes: bytesOf(request),
+      createdAt: this.#now(),
+      startedAt: null,
+      finishedAt: null,
+      interrupted: false,
+    }
+    this.#jobs.unshift(job)
+    return this.#show(job)
+  }
+
+  remove(id) {
+    const job = this.#find(id)
+    if (job.finishedAt === null && job.startedAt !== null) this.#free[job.lane] = this.#now()
+    this.#jobs.splice(this.#jobs.indexOf(job), 1)
+  }
+
+  /** The service was started again: what wasn't finished never will be. */
+  restart() {
+    this.#moveOn()
+    for (const job of this.#jobs.filter((j) => j.finishedAt === null)) {
+      job.finishedAt = this.#free[job.lane] = this.#now()
+      job.interrupted = true
+    }
+  }
+
+  #state(job) {
+    if (job.finishedAt !== null) return { state: job.interrupted ? "failed" : "ready", progress: null }
+    if (job.startedAt === null) return { state: "waiting", progress: null }
+    let past = (this.#now() - job.startedAt) / SECOND
+    for (const [state, seconds] of STATES) {
+      if (past < seconds) return { state, progress: state === "sound" ? null : past / seconds }
+      past -= seconds
+    }
+  }
+
+  /** A job as the API gives it. */
+  #show(job) {
+    const { id, request, title, lane, bytes, createdAt, finishedAt, interrupted } = job
+    const { state, progress } = this.#state(job)
+    const url = `${API}/jobs/${id}`
+    const ready = state === "ready"
+    return {
+      id,
+      kind: request.kind,
+      title,
+      summary: summaryOf(request),
+      lane,
+      state,
+      position: state === "waiting" ? this.#unfinished(lane).indexOf(job) : 0,
+      progress,
+      createdAt: date(createdAt),
+      finishedAt: finishedAt === null ? null : date(finishedAt),
+      estimate: { bytes, seconds: secondsToMake(request) },
+      startAt: startOf(request),
+      file: ready ? { name: fileName(request), bytes: VIDEO.length, url: `${url}/file` } : null,
+      preview: ready ? `${url}/preview` : null,
+      error: interrupted ? { code: "interrupted", message: "The service was restarted before this was finished." } : null,
+      request,
+    }
+  }
+}
+
+const date = (ms) => new Date(ms).toISOString().replace(/\.\d+/, "")
+
+const titleOf = ({ kind, details }) =>
+  (kind === "ident" ? details.name : details.title || details.id || "").trim() || (kind === "clock" ? "Clock" : "Countdown")
+
+function summaryOf(request) {
+  const { kind, details, output } = request
+  const about = {
+    ident: () => (tracksOf(details) === 1 ? "1 track" : `${tracksOf(details)} tracks`),
+    clock: () => `${lengthOf(request)} seconds`,
+    countdown: () => {
+      const look = options.looks.find((l) => l.id === (details.look ?? "numbers")).label.toLowerCase()
+      return `${look}, ${details.until ? `to ${details.until}` : clockText(details.seconds)}`
+    },
+  }
+  return `${output.size} ${output.rate}, ${codecName(request)}, ${about[kind]()}`
+}
+
+function fileName(request) {
+  const { size, rate, codec, wrap } = request.output
+  const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
+  return `${slug(titleOf(request)) || request.kind}-${slug(`${size} ${rate} ${codec}`)}.${wrap}`
+}
+
+/** A made-up figure for a real service. Here it takes about ten seconds. */
+const secondsToMake = (request) => Math.round(15 + lengthOf(request) * 0.23)
+
+/** When to start a countdown to a time, which may be the day before. */
+function startOf({ details: { until, seconds } }) {
+  if (!until) return null
+  const [h, m] = until.split(":").map(Number)
+  return new Date(DAY + (h * 3600 + m * 60 - seconds) * SECOND).toISOString().slice(11, 19)
+}
+
+/* The ready-made checks */
+
+const LIBRARY = [
+  ["ring", "Ring", [["EVS", "1080i50, XDCAM HD422", "1080-50i-xdcam.mxf"], ["Phone", "1080p50, H.264", "1080-50p-h264.mp4"]]],
+  ["flash", "Flash and beep", [["EVS", "1080i50, DNxHD 185", "1080-50i-dnxhd185.mxf"], ["Edit", "1080p25, ProRes 422", "1080-25p-prores.mov"]]],
+].map(([id, title, files]) => ({
+  id,
+  title,
+  preview: `${API}/library/${id}/preview`,
+  files: files.map(([machine, format, end]) => {
+    const name = `stand-in-sync-${id}-${end}`
+    return { machine, format, name, bytes: VIDEO.length, url: `${API}/library/${name}` }
+  }),
+}))
+
+/** The sample, named after what was asked for. Only what is inside gives it away. */
+const sendVideo = (req, res, name) =>
+  sendFile(req, res, VIDEO, {
+    "Content-Type": { ".mxf": "application/mxf", ".mov": "video/quicktime", ".mp4": "video/mp4" }[path.extname(name)],
+    "Content-Disposition": `attachment; filename="${name}"`,
+  })
+const sendPreview = (req, res) => sendFile(req, res, VIDEO, { "Content-Type": "video/mp4" })
+
+/* The API */
+
+/** Whether a request that changes something comes from this server's own pages. */
+function isOwn(req, origin) {
+  const { localAddress, localPort } = req.socket
+  const here = [localAddress.replace(/^::ffff:/, ""), "localhost"].map((host) => `http://${host}:${localPort}`)
+  return [...here, origin].includes(req.headers.origin)
+}
+
+async function readJSON(req) {
+  if (!/^application\/json *(;|$)/i.test(req.headers["content-type"] ?? "")) {
+    throw invalid({ message: "Send this as application/json." })
+  }
+  const chunks = []
+  let size = 0
+  for await (const chunk of req) {
+    size += chunk.length
+    if (size <= BODY_LIMIT) chunks.push(chunk)
+  }
+  if (size > BODY_LIMIT) throw invalid({ message: "Send at most 10 KB." })
+  return parseJSON(Buffer.concat(chunks))
+}
+
+function parseJSON(bytes) {
+  let value
+  try {
+    value = JSON.parse(bytes.toString("utf8"))
+  } catch {
+    // The parser's own message quotes what it was given.
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw invalid({ message: "This has to be a JSON object." })
+  return value
+}
+
+/** The request in the body, once it is known to be good. */
+async function readRequest(req) {
+  const request = await readJSON(req)
+  const wrong = check(request)
+  if (wrong) throw invalid(wrong)
+  return request
+}
+
+function sound(req, res, query) {
+  const spec = query.get("spec") ?? ""
+  if (!/^[\w-]+$/.test(spec)) throw invalid({ field: "spec", message: "Say which sound, as base64url." })
+  const wrong = checkSound(parseJSON(Buffer.from(spec, "base64url")))
+  if (wrong) throw invalid(wrong)
+  sendFile(req, res, SOUND, { "Content-Type": "audio/wav", "Cache-Control": "private, max-age=600" })
+}
+
+/** The drawing page and its script, asked for again each time but sent only when changed. */
+function draw(req, res, name, type) {
+  const data = readFileSync(path.join(import.meta.dirname, name))
+  const etag = `"${createHash("sha256").update(data).digest("hex").slice(0, 24)}"`
+  const headers = {
+    ETag: etag,
+    "Cache-Control": "private, no-cache",
+    "X-Frame-Options": "SAMEORIGIN",
+    "Content-Security-Policy": "frame-ancestors 'self'",
+  }
+  if (req.headers["if-none-match"] === etag) return res.writeHead(304, headers).end()
+  send(res, 200, { ...headers, "Content-Type": `${type}; charset=utf-8` }, data)
+}
+
+async function answer(req, res, { route, query, jobs, full, origin }) {
+  const changes = req.method === "POST" || req.method === "DELETE"
+  if (changes && !isOwn(req, origin)) throw new Refusal(403, "forbidden", "That didn't come from this site.")
+  const fits = (bytes) => !full && jobs.fits(bytes)
+  const method = req.method === "HEAD" ? "GET" : req.method
+  const [, first, second, third] = /^\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(route) ?? []
+
+  switch (`${method} /${[first, second && "*", third].filter(Boolean).join("/")}`) {
+    case "GET /me":
+      return sendJSON(res, 200, { user: "sam" })
+    case "GET /options":
+      return sendJSON(res, 200, options)
+    case "GET /sound":
+      return sound(req, res, query)
+    case "POST /estimate": {
+      const request = await readRequest(req)
+      const bytes = bytesOf(request)
+      return sendJSON(res, 200, {
+        bytes,
+        seconds: secondsToMake(request),
+        warn: bytes > options.limits.warnBytes,
+        fits: fits(bytes),
+        startAt: startOf(request),
+      })
+    }
+    case "GET /jobs":
+      return sendJSON(res, 200, jobs.list())
+    case "POST /jobs": {
+      const request = await readRequest(req)
+      if (!fits(bytesOf(request))) throw new Refusal(507, "no_space", "There isn't room for this video. Delete some first.")
+      return sendJSON(res, 202, jobs.add(request))
+    }
+    case "GET /jobs/*":
+      return sendJSON(res, 200, jobs.get(second))
+    case "DELETE /jobs/*":
+      jobs.remove(second)
+      return res.writeHead(204, { "Cache-Control": PRIVATE }).end()
+    case "GET /jobs/*/file":
+    case "GET /jobs/*/preview": {
+      const { file } = jobs.get(second)
+      if (!file) throw new Refusal(409, "not_ready", "This video has no file yet.")
+      return third === "file" ? sendVideo(req, res, file.name) : sendPreview(req, res)
+    }
+    case "GET /library":
+      return sendJSON(res, 200, { groups: LIBRARY })
+    case "GET /library/*":
+      if (!LIBRARY.some((g) => g.files.some((f) => f.name === second))) throw notFound()
+      return sendVideo(req, res, second)
+    case "GET /library/*/preview":
+      if (!LIBRARY.some((g) => g.id === second)) throw notFound()
+      return sendPreview(req, res)
+  }
+  if (method === "GET" && route === "/draw/") return draw(req, res, "media-draw.html", "text/html")
+  if (method === "GET" && route === "/draw/media-rules.mjs") return draw(req, res, "media-rules.mjs", "text/javascript")
+  throw notFound()
+}
+
+/* The pages, as the site's own server gives them */
+
+const TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".json": "application/json",
+  ".xml": "application/xml",
+  ".txt": "text/plain; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".webp": "image/webp",
+  ".avif": "image/avif",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+}
+
+function sendPage(req, res, out, at, search) {
+  if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, { Allow: "GET, HEAD" }, "method not allowed\n")
+  const read = (file) => {
+    try {
+      return readFileSync(path.join(out, file))
+    } catch {
+      return null // not there, or a folder
+    }
+  }
+  const file = (name, status = 200) => {
+    const data = read(name)
+    if (!data) return false
+    send(res, status, { "Content-Type": TYPES[path.extname(name)] ?? "application/octet-stream", "Cache-Control": "no-cache" }, data)
+    return true
+  }
+  const redirect = (status, to) => send(res, status, { Location: to, "Cache-Control": "no-store" })
+
+  // No empty part, and none that starts with a dot: nothing outside the build, or hidden in it.
+  if (/^(\/[^/.\0][^/\0]*)*\/?$/.test(at) && at) {
+    if (/^\/media\/?$/.test(at) && read("media/idents/index.html")) return redirect(302, "/media/idents/")
+    if (file(at.endsWith("/") ? `${at}index.html` : at)) return
+    if (read(`${at}/index.html`)) return redirect(301, `${encodeURI(at)}/${search}`)
+  }
+  if (!file("404.html", 404)) send(res, 404, { "Content-Type": "text/plain; charset=utf-8" }, "404 page not found\n")
+}
+
+/* The switches */
+
+const SWITCHES = ["signed-out", "down", "slow", "nospace"]
+const SIGN_IN = "/standin/sign-in"
+
+const signInPage = (link) => `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Sign in (stand-in)</title>
+<p>Stand-in for the sign-in page.</p>
+${link}
+</html>
+`
+
+/**
+ * A page that belongs to no site, because of the sandbox: like a real sign-in
+ * page on another address, a frame showing it can't be reached into.
+ */
+function signIn(res, to) {
+  const page = /^\/media\/(?!api\/)[\w/-]*$/.test(to) ? to : "/media/idents/"
+  const headers = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": "sandbox" }
+  send(res, 200, headers, signInPage(`<p><a href="${page}?standin=off">Sign in</a></p>`))
+}
+
+/** What a lost login looks like: a redirect to the sign-in page, or for a script a 401 with a page in it. */
+function signedOut(req, res, at) {
+  const reads = req.method === "GET" || req.method === "HEAD"
+  if (reads && !req.headers.accept?.includes("application/json")) {
+    return send(res, 302, { Location: `${SIGN_IN}?to=${encodeURIComponent(at)}`, "Cache-Control": "no-store" })
+  }
+  send(res, 401, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }, signInPage(""))
+}
+
+/* The server */
+
+const under = (at, dir) => at === dir || at.startsWith(`${dir}/`)
+
+/**
+ * The stand-in, not yet listening. now gives the time in milliseconds, wait
+ * lets some pass, out is the folder with the built pages, and origin is an
+ * address its pages are also seen at.
+ */
+export function createStandIn({
+  now = Date.now,
+  wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  out = path.join(import.meta.dirname, "../out"),
+  origin = "",
+} = {}) {
+  const jobs = new Jobs(now)
+  const context = { jobs, origin: origin && new URL(origin).origin }
+
+  async function handle(req, res) {
+    const [, raw, search] = /^([^?]*)(.*)$/s.exec(req.url)
+    const query = new URLSearchParams(search)
+    let at
+    try {
+      at = decodeURIComponent(raw)
+    } catch {
+      at = "" // finds nothing
+    }
+    res.setHeader("X-Content-Type-Options", "nosniff")
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin")
+
+    const kept = /(?:^|; *)standin=([\w-]+)/.exec(req.headers.cookie ?? "")?.[1]
+    const asked = query.get("standin")
+    if (asked !== null) {
+      const cookie = SWITCHES.includes(asked) ? `standin=${asked}; Path=/` : "standin=; Path=/; Max-Age=0"
+      res.setHeader("Set-Cookie", `${cookie}; HttpOnly; SameSite=Lax`)
+      if (asked === "restart") jobs.restart()
+    }
+    const on = asked ?? kept
+
+    if (at === SIGN_IN) return signIn(res, query.get("to") ?? "")
+    if (!under(at, "/media/api")) {
+      res.setHeader("X-Frame-Options", "DENY")
+      if (under(at, "/api")) return sendJSON(res, 404, { message: "not found" }, "no-store")
+      // The page that turns this switch on is still shown, to see what it makes of it.
+      if (under(at, "/media") && on === "signed-out" && kept === on) return signedOut(req, res, at)
+      return sendPage(req, res, out, at, search)
+    }
+    if (on === "slow") await wait(3 * SECOND)
+    if (on === "signed-out") return signedOut(req, res, at)
+    if (on === "down" || !under(at, API)) {
+      return sendJSON(res, 503, { error: { code: "unavailable", message: "The video service isn't available." } }, "no-store")
+    }
+    await answer(req, res, { ...context, route: at.slice(API.length), query, full: on === "nospace" })
+  }
+
+  return createServer((req, res) => {
+    handle(req, res).catch((e) => {
+      if (e instanceof Refusal) return sendJSON(res, e.status, e.body)
+      console.error(e.stack)
+      if (res.headersSent) res.destroy()
+      else sendJSON(res, 500, { error: { code: "failed", message: "Something went wrong." } })
+    })
+  })
+}
+
+function main() {
+  const { values } = parseArgs({
+    options: {
+      port: { type: "string", default: "7781" },
+      host: { type: "string", default: "127.0.0.1" },
+      origin: { type: "string" },
+    },
+  })
+  if (!existsSync(path.join(import.meta.dirname, "../out/index.html"))) {
+    console.error("no page build in frontend/out: run `pnpm build` first")
+    process.exit(1)
+  }
+  const server = createStandIn({ origin: values.origin })
+  server.listen(Number(values.port), values.host, () => {
+    console.log(`stand-in: http://${values.host}:${server.address().port}/media/idents/`)
+  })
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main()
