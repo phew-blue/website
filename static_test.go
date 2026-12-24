@@ -45,7 +45,7 @@ func testSite() fstest.MapFS {
 
 func newTestRoutes(t *testing.T) http.Handler {
 	t.Helper()
-	h, err := routes(testSite(), NewMirror(""))
+	h, err := routes(testSite(), NewMirror("", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestNotFoundNeverAnswers304(t *testing.T) {
 }
 
 func TestPlainNotFoundWithoutPages(t *testing.T) {
-	h, err := routes(fstest.MapFS{".keep": {}}, NewMirror(""))
+	h, err := routes(fstest.MapFS{".keep": {}}, NewMirror("", nil))
 	if err != nil {
 		t.Fatal(err)
 	}

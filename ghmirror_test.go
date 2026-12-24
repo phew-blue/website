@@ -2,15 +2,21 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 )
 
@@ -93,11 +99,13 @@ func (c *fakeClock) advance(d time.Duration) {
 	c.mu.Unlock()
 }
 
+var testRepos = []string{"phew-blue/scan", "phew-blue/other", "phew-blue/missing", "phew-blue/real", "phew-blue/big"}
+
 func newTestMirror(t *testing.T, token string) (*Mirror, *fakeUpstream, *fakeClock) {
 	t.Helper()
 	u := newUpstream(t)
 	clk := &fakeClock{t: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}
-	m := NewMirror(token)
+	m := NewMirror(token, testRepos)
 	m.Base = u.srv.URL
 	m.Client = u.srv.Client()
 	m.Now = clk.now
@@ -365,35 +373,6 @@ func TestMirrorOneRefresh(t *testing.T) {
 	})
 }
 
-func TestMirrorBounds(t *testing.T) {
-	m, u, _ := newTestMirror(t, "")
-	repo := func(i int) string { return "/api/gh/phew-blue/r" + strconv.Itoa(i) }
-	for i := 0; i < 64; i++ {
-		get(m, "GET", repo(i))
-	}
-	get(m, "GET", repo(0)) // use r0 again, so r1 is now the oldest
-	get(m, "GET", repo(64))
-	if u.count() != 65 {
-		t.Fatalf("calls: %d", u.count())
-	}
-	get(m, "GET", repo(0))
-	if u.count() != 65 {
-		t.Fatalf("r0 should still be cached")
-	}
-	get(m, "GET", repo(1))
-	if u.count() != 66 {
-		t.Fatalf("r1 should have been dropped")
-	}
-	if n := m.size(); n != 64 {
-		t.Fatalf("size %d", n)
-	}
-
-	u.set(200, strings.Repeat("x", 2<<20+1))
-	if w := get(m, "GET", "/api/gh/phew-blue/big"); w.Code != 502 {
-		t.Fatalf("oversize body: %d", w.Code)
-	}
-}
-
 func TestMirrorNotFoundDropsOldCopy(t *testing.T) {
 	const path = "/api/gh/phew-blue/scan"
 	m, u, clk := newTestMirror(t, "")
@@ -440,67 +419,13 @@ func TestMirrorLogsFailures(t *testing.T) {
 	}
 }
 
-func TestMirrorEvictionKeepsOldCopies(t *testing.T) {
-	const real = "/api/gh/phew-blue/real"
-	m, u, clk := newTestMirror(t, "")
-	u.respond = func(p string) (int, string) {
-		if p == "/repos/phew-blue/real" {
-			return 200, `{"v":"real"}`
-		}
-		return 404, `{"message":"Not Found"}`
-	}
-	get(m, "GET", real)
-	for i := 0; i < 100; i++ {
-		get(m, "GET", "/api/gh/phew-blue/junk"+strconv.Itoa(i))
-	}
-	if n := m.size(); n != 64 {
-		t.Fatalf("size %d", n)
-	}
-	clk.advance(11 * time.Minute)
-	u.mu.Lock()
-	u.respond = func(string) (int, string) { return 500, `{}` }
-	u.mu.Unlock()
-	w := get(m, "GET", real)
-	m.wait()
-	if w.Code != 200 || w.Body.String() != `{"v":"real"}` {
-		t.Fatalf("old copy lost: %d %q", w.Code, w.Body)
-	}
-	if w := get(m, "GET", real); w.Code != 200 || w.Body.String() != `{"v":"real"}` {
-		t.Fatalf("old copy not served over the failure: %d %q", w.Code, w.Body)
-	}
-}
-
-func TestMirrorEvictionSparesRunningFetch(t *testing.T) {
-	m, u, _ := newTestMirror(t, "")
-	hold := make(chan struct{})
-	u.setHold(hold)
-	done := make(chan struct{})
-	go func() { get(m, "GET", "/api/gh/phew-blue/slow"); close(done) }()
-	<-u.entered
-	u.mu.Lock()
-	u.hold = nil
-	u.respond = func(string) (int, string) { return 404, `{}` }
-	u.mu.Unlock()
-	for i := 0; i < 100; i++ {
-		get(m, "GET", "/api/gh/phew-blue/junk"+strconv.Itoa(i))
-	}
-	m.mu.Lock()
-	_, kept := m.entries["/repos/phew-blue/slow"]
-	m.mu.Unlock()
-	close(hold)
-	<-done
-	if !kept {
-		t.Fatal("entry with a running fetch was evicted")
-	}
-}
-
 func TestMirrorNoRedirects(t *testing.T) {
 	const path = "/api/gh/phew-blue/scan"
 	for _, name := range []string{"default client", "own client"} {
 		t.Run(name, func(t *testing.T) {
 			m, u, clk := newTestMirror(t, "")
 			if name == "default client" {
-				m.Client = NewMirror("").Client
+				m.Client = NewMirror("", nil).Client
 			}
 			u.set(302, ``)
 			if w := get(m, "GET", path); w.Code != 502 {
@@ -561,5 +486,116 @@ func TestMirrorRejectionsHaveSecurityHeaders(t *testing.T) {
 			h.Get("Cache-Control") != "no-store" {
 			t.Errorf("%d: headers %v", w.Code, h)
 		}
+	}
+}
+
+func TestMirrorBodyLimit(t *testing.T) {
+	m, u, _ := newTestMirror(t, "")
+	u.set(200, strings.Repeat("x", 2<<20+1))
+	if w := get(m, "GET", "/api/gh/phew-blue/big"); w.Code != 502 {
+		t.Fatalf("oversize body: %d", w.Code)
+	}
+}
+
+func TestMirrorOnlyListedRepos(t *testing.T) {
+	m, u, _ := newTestMirror(t, "")
+	for _, a := range []string{"/api/gh/phew-blue/scan", "/api/gh/phew-blue/scan/releases"} {
+		if w := get(m, "GET", a); w.Code != 200 {
+			t.Errorf("%s: %d", a, w.Code)
+		}
+	}
+	calls := u.count()
+	for i := 0; i < 200; i++ {
+		for _, suffix := range []string{"", "/releases"} {
+			w := get(m, "GET", "/api/gh/phew-blue/junk"+strconv.Itoa(i)+suffix)
+			if w.Code != 404 || w.Header().Get("Content-Type") != "application/json; charset=utf-8" {
+				t.Fatalf("unlisted: %d %q", w.Code, w.Header().Get("Content-Type"))
+			}
+		}
+	}
+	for _, a := range []string{
+		"/api/gh/phew-blue/Scan",
+		"/api/gh/phew-blue/SCAN/releases",
+		"/api/gh/Phew-Blue/scan",
+		"/api/gh/phew-blue/scan%2F",
+		"/api/gh/phew-blue/scan%00",
+		"/api/gh/phew-blue/scan/",
+		"/api/gh/phew-blue/scan/Releases",
+		"/api/gh/phew-blue/%73can/../other",
+	} {
+		if w := get(m, "GET", a); w.Code != 404 {
+			t.Errorf("%s: got %d, want 404", a, w.Code)
+		}
+	}
+	if u.count() != calls {
+		t.Fatalf("unlisted names reached upstream: %d calls, want %d", u.count(), calls)
+	}
+	if n := m.size(); n != 2 {
+		t.Fatalf("cache entries: %d, want 2", n)
+	}
+}
+
+func TestMirrorUnauthorizedKeepsOldCopy(t *testing.T) {
+	const path = "/api/gh/phew-blue/scan"
+	m, u, clk := newTestMirror(t, "")
+	get(m, "GET", path)
+	clk.advance(11 * time.Minute)
+	u.set(401, `{"message":"Bad credentials"}`)
+	get(m, "GET", path)
+	m.wait()
+	if w := get(m, "GET", path); w.Code != 200 || w.Body.String() != `{"v":"old"}` {
+		t.Fatalf("got %d %q", w.Code, w.Body)
+	}
+}
+
+func TestLoadRepos(t *testing.T) {
+	ok := func(files fstest.MapFS) []string {
+		t.Helper()
+		got, err := loadRepos(files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := ok(fstest.MapFS{"repos.json": {Data: []byte(`["phew-blue/a","phew-blue/b"]`)}}); len(got) != 2 || got[0] != "phew-blue/a" {
+		t.Errorf("got %v", got)
+	}
+	if got := ok(fstest.MapFS{".keep": {}}); len(got) != 0 {
+		t.Errorf("missing file: %v", got)
+	}
+	for _, bad := range []string{`nope`, `{}`, `[1]`, `["other/a"]`, `["phew-blue/"]`, `["phew-blue/a/b"]`, `["phew-blue/a b"]`} {
+		if _, err := loadRepos(fstest.MapFS{"repos.json": {Data: []byte(bad)}}); err == nil {
+			t.Errorf("%s: no error", bad)
+		}
+	}
+}
+
+// The real export lists exactly the repos the content folder names.
+func TestBuiltReposMatchContent(t *testing.T) {
+	data, err := os.ReadFile("frontend/out/repos.json")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("no frontend/out/repos.json: build the pages first")
+		}
+		t.Skip("no frontend/out/repos.json: build the pages first")
+	}
+	var got []string
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	files, _ := filepath.Glob("frontend/content/software/*.md")
+	for _, f := range files {
+		b, _ := os.ReadFile(f)
+		for _, line := range strings.Split(string(b), "\n") {
+			if v, ok := strings.CutPrefix(line, "repo:"); ok {
+				want = append(want, strings.Trim(strings.TrimSpace(v), `"`))
+				break
+			}
+		}
+	}
+	sort.Strings(want)
+	if len(want) != 3 || !slices.Equal(got, want) {
+		t.Fatalf("repos.json %v, content %v", got, want)
 	}
 }

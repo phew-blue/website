@@ -8,7 +8,9 @@ import styles from "./page.module.css"
 export const metadata = pageMeta({ path: "/" })
 
 // The first-visit start-up check (components/BootSequence.tsx) is switched
-// off for now: put <BootSequence /> back before <Navigation /> to show it.
+// off for now. To show it, add
+// `import { BootSequence } from "@/components/BootSequence"` and put
+// <BootSequence /> before <Navigation />.
 const freelance = process.env.PHEW_BLUE_FREELANCE === "true"
 
 export default function Home() {

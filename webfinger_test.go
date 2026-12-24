@@ -67,3 +67,22 @@ func TestWebfingerRejects(t *testing.T) {
 		t.Errorf("POST: %d", w.Code)
 	}
 }
+
+func TestWebfingerErrorsKeepCORSAndSecurityHeaders(t *testing.T) {
+	for _, w := range []*httptest.ResponseRecorder{
+		wf("GET", "?resource=acct:rob@example.com"),
+		wf("GET", ""),
+		wf("POST", "?resource=acct:rob@phew.blue"),
+	} {
+		h := w.Header()
+		if w.Code != 404 && w.Code != 405 {
+			t.Fatalf("unexpected %d", w.Code)
+		}
+		if h.Get("Access-Control-Allow-Origin") != "*" ||
+			h.Get("X-Content-Type-Options") != "nosniff" ||
+			h.Get("X-Frame-Options") != "DENY" ||
+			h.Get("Referrer-Policy") != "strict-origin-when-cross-origin" {
+			t.Errorf("%d: headers %v", w.Code, h)
+		}
+	}
+}

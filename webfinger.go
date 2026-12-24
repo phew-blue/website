@@ -36,6 +36,8 @@ func webfingerResource(rawQuery string) (string, bool) {
 func webfinger(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	securityHeaders(h)
+	// RFC 7033 section 5 asks for CORS on every answer, errors included.
+	h.Set("Access-Control-Allow-Origin", "*")
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		h.Set("Allow", "GET, HEAD")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -52,8 +54,6 @@ func webfinger(w http.ResponseWriter, r *http.Request) {
 	}
 	body := `{"subject":"acct:` + m[1] + `@phew.blue","links":[{"rel":"http://openid.net/specs/connect/1.0/issuer","href":"https://auth.phew.blue"}]}`
 	h.Set("Content-Type", "application/jrd+json")
-	// RFC 7033 section 5: WebFinger resources must be CORS-readable.
-	h.Set("Access-Control-Allow-Origin", "*")
 	h.Set("Cache-Control", "public, max-age=300")
 	if r.Method == http.MethodHead {
 		return

@@ -81,7 +81,7 @@ Kubernetes manifests live in home-ops at `kubernetes/apps/default/website/` (pro
 ## Release data
 
 - It is rendered **twice**: at build time, then refreshed in the browser on load (`components/RepoLive.tsx`), so a release published since the last deploy appears without a rebuild. The build's version is the fallback and must stay correct on its own: with JS off, or GitHub unreachable, the page shows what the build saw.
-- The browser asks the site's own mirror, `/api/gh/<owner>/<repo>[/releases]` (`ghmirror.go`), which answers only for this organisation and caches in memory for 10 minutes, shared by all visitors. Visitors never contact GitHub.
+- The browser asks the site's own mirror, `/api/gh/<owner>/<repo>[/releases]` (`ghmirror.go`), which answers only for the repos the site lists and caches in memory for 10 minutes, shared by all visitors. Visitors never contact GitHub. The list is `repos.json`, exported by the pages build (`frontend/app/repos.json/route.ts`) from the `repo` of each `frontend/content/software` entry, which must be `phew-blue/<name>`; the server reads it from the embedded files at start. Adding a software entry is what lets its repo through; any other name gets a JSON 404 without a GitHub call. A bare `.keep` build has no list, so the mirror answers 404 for everything.
 - The server reads an optional scopeless, read-only token from `WEBSITE_GITHUB_TOKEN`: 5000 requests an hour instead of 60. It is the 1Password item `website-github`, field `WEBSITE_GITHUB_TOKEN`, supplied by the ExternalSecret in home-ops at `kubernetes/apps/default/website/app/externalsecret.yaml`. Without it the mirror still works anonymously, but `mirrorTTL` should go up to 30 minutes: three repos with two endpoints each cost 36 requests an hour at ten.
 - The page build reads `GITHUB_TOKEN`. Without it a build can hit the anonymous limit and bake in no release data; the refresh covers that. It must never reach the browser: only `lib/github-build.ts` reads it, and that module can't be imported by client code. The Docker build gets it as a BuildKit secret, never a build argument.
 
@@ -92,7 +92,7 @@ Kubernetes manifests live in home-ops at `kubernetes/apps/default/website/` (pro
 ## Gotchas
 
 - `frontend/out/.keep` is committed so that Go builds before the pages have been built. Such a binary has no pages to serve.
-- The first-visit start-up check is switched off: to switch it on, put `<BootSequence />` before `<Navigation />` in `frontend/app/page.tsx`. It plays on the first visit only, gated by the `phew-blue-boot-seen` localStorage key; clear that to see it again.
+- The first-visit start-up check is switched off: to switch it on, add `import { BootSequence } from "@/components/BootSequence"` and put `<BootSequence />` before `<Navigation />` in `frontend/app/page.tsx`. It plays on the first visit only, gated by the `phew-blue-boot-seen` localStorage key; clear that to see it again.
 - `pnpm dev` has no `/api/gh`, so the refresh gets a 404 there and the pages keep their built-in data. Use the Go server to see it work.
 - `[hidden] { display: none !important }` in `globals.css` is load-bearing: `.pill` and `.btn` set `display`, which outranks the browser's own rule for `[hidden]` and would show empty ones.
 - `data-gh` attributes mark what comes from GitHub. The snapshot leaves those elements out, because they change without a deploy.

@@ -22,7 +22,7 @@ func TestListenAddr(t *testing.T) {
 }
 
 func TestEmbeddedSiteBuildsRoutes(t *testing.T) {
-	h, err := routes(frontend.Dist(), NewMirror(""))
+	h, err := routes(frontend.Dist(), NewMirror("", nil))
 	if err != nil {
 		t.Fatal(err)
 	}

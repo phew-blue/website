@@ -92,7 +92,12 @@ func serve(ctx context.Context, ln net.Listener, h http.Handler) error {
 }
 
 func main() {
-	h, err := routes(frontend.Dist(), NewMirror(os.Getenv("WEBSITE_GITHUB_TOKEN")))
+	files := frontend.Dist()
+	repos, err := loadRepos(files)
+	if err != nil {
+		log.Fatal(err)
+	}
+	h, err := routes(files, NewMirror(os.Getenv("WEBSITE_GITHUB_TOKEN"), repos))
 	if err != nil {
 		log.Fatal(err)
 	}
