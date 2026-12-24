@@ -2,6 +2,7 @@
 repo: "phew-blue/wallpaper-info"
 featured: true
 displayName: "wallpaper-info"
+icon: "../../assets/software/icons/wallpaper-info.svg"
 summary: "Draws a system-info panel onto your Windows wallpaper. Specs, rather than live usage."
 tags: ["Go", "Windows", "Desktop"]
 downloadAsset: "setup"

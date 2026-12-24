@@ -22,6 +22,8 @@ const software = defineCollection({
     featured: z.boolean().default(false),
     displayName: z.string(),
     tags: z.array(z.string()).default([]),
+    /** The app's icon, a square tile. */
+    icon: image().optional(),
     /** One-line description for cards. Falls back to the GitHub description. */
     summary: z.string().optional(),
     screenshots: z.array(z.object({

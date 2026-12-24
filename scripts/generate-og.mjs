@@ -5,8 +5,8 @@
  * this composites it over the site's own background and typography.
  *
  * Headless Chrome does the rendering rather than a pure-SVG rasteriser because
- * the card needs real Poppins text, and the self-hosted font is a woff2 that
- * only a browser will load — there is no system-installed Poppins to fall back
+ * the card needs real Geist text, and the self-hosted font is a woff2 that
+ * only a browser will load — there is no system-installed Geist to fall back
  * on. The @font-face rules are lifted from the build output, so the card always
  * uses exactly the font files the site itself ships.
  *
@@ -37,8 +37,8 @@ const chrome = process.env.CHROME_BIN ?? 'chromium'
 // Lift the real @font-face rules (hashed font URLs and all) out of the build.
 const built = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8')
 const faces = (built.match(/@font-face\{[^}]*\}/g) ?? [])
-  .filter(face => face.includes('/_astro/fonts/'))
-  .map(face => face.replace(/font-family:[^;]+;/, 'font-family:Poppins;'))
+  .filter(face => face.includes('/_astro/fonts/') && !/font-family:"?Geist[ -]Mono/.test(face))
+  .map(face => face.replace(/font-family:[^;]+;/, 'font-family:Geist;'))
 if (!faces.length) {
   console.error('✗ no self-hosted @font-face rules in the build — did the fonts config change?')
   process.exit(1)

@@ -12,7 +12,6 @@ const secondary = entries.filter(e => !e.data.featured)
 const featuredGh = featured ? await fetchRepoData(featured.data.repo) : null
 const secondaryGh = await Promise.all(secondary.map(e => fetchRepoData(e.data.repo)))
 
-const LANG_COLORS: Record<string, string> = { TypeScript: '#3178c6', Go: '#00acd7', Python: '#3572a5' }
 const fmt = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(2)} MB`
 
@@ -34,9 +33,8 @@ const clSlots = Array.from(
 <Layout title="Software — phew.blue" description="Open-source tools built for broadcast production and homelab infrastructure.">
   <Navigation />
   <main id="main-content" class="main">
-    <div class="container">
+    <div class="page">
       <PageHeader
-        label="Software"
         title="Open Source Projects"
         sub="Tools built for broadcast production and homelab infrastructure."
       />
@@ -44,38 +42,39 @@ const clSlots = Array.from(
       {featured && featuredGh && (
         <a
           href={`/software/${featured.id}`}
-          class="featured"
+          class="panel featured"
           data-gh-repo={featured.data.repo}
           data-gh-asset={featured.data.downloadAsset}
         >
           <div class="featured-top">
+            {featured.data.icon && <img src={featured.data.icon.src} alt="" class="app-icon" width="48" height="48" />}
             <div class="featured-info">
-              <p class="featured-label">Featured</p>
-              <h2 class="featured-name">{featured.data.displayName}</h2>
+              <p class="muted">Featured</p>
+              <h2>{featured.data.displayName}</h2>
               <p class="featured-desc">{featured.data.summary ?? featuredGh.description}</p>
               <div class="tags">
                 {featured.data.tags.map(t => <span class="tag">{t}</span>)}
               </div>
             </div>
             <div class="featured-release">
-              <div class="featured-version" data-gh="tag" hidden={!featuredGh.release}>{featuredGh.release?.tag}</div>
-              <div class="featured-date" data-gh="date-long" hidden={!featuredGh.release}>
+              <div class="version" data-gh="tag" hidden={!featuredGh.release}>{featuredGh.release?.tag}</div>
+              <div class="muted" data-gh="date-long" hidden={!featuredGh.release}>
                 {featuredGh.release && fmt(featuredGh.release.publishedAt)}
               </div>
-              <span class="download" data-gh="download" hidden={!featuredDownload}>
-                &darr; Download<small data-gh="download-meta">{featuredDownload && `${featuredDownload.name} · ${mb(featuredDownload.size)}`}</small>
+              <span class="btn" data-gh="download" hidden={!featuredDownload}>
+                Download<small data-gh="download-meta">{featuredDownload && `${featuredDownload.name} · ${mb(featuredDownload.size)}`}</small>
               </span>
               {featured.data.install.length > 0 && (
-                <code class="docker-cmd" data-gh="install" hidden={!!featuredDownload}>{featured.data.install[0].command}</code>
+                <code class="cmd" data-gh="install" hidden={!!featuredDownload}>{featured.data.install[0].command}</code>
               )}
             </div>
           </div>
           <div class="changelog" data-gh="changelog" hidden={!featuredGh.release?.changelog.length}>
-            <p class="changelog-title" data-gh="cl-title">Changes in {featuredGh.release?.tag}</p>
+            <p class="row-title" data-gh="cl-title">Changes in {featuredGh.release?.tag}</p>
             {clSlots.map(e => (
-              <div class="changelog-row" data-gh="cl-slot" hidden={!e}>
-                <span class={`cl-type cl-type--${e?.type ?? 'feat'}`} data-gh="cl-type">{e?.type}</span>
-                <span class="cl-text" data-gh="cl-text">{e?.text}</span>
+              <div class="change" data-gh="cl-slot" hidden={!e}>
+                <span class={`change-type cl-type--${e?.type ?? 'feat'}`} data-gh="cl-type">{e?.type}</span>
+                <span data-gh="cl-text">{e?.text}</span>
               </div>
             ))}
           </div>
@@ -83,8 +82,8 @@ const clSlots = Array.from(
       )}
 
       {secondary.length > 0 && (
-        <section class="rest">
-          <h2 class="rest-heading">Also</h2>
+        <section class="section rest">
+          <h2>Also</h2>
           <div class="grid">
             {secondary.map((entry, i) => (
               <EntryCard
@@ -96,7 +95,7 @@ const clSlots = Array.from(
                 meta={secondaryGh[i].release
                   ? new Date(secondaryGh[i].release!.publishedAt).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })
                   : undefined}
-                dotColor={secondaryGh[i].language ? (LANG_COLORS[secondaryGh[i].language!] ?? '#888') : undefined}
+                icon={entry.data.icon?.src}
                 ghRepo={entry.data.repo}
               />
             ))}
@@ -112,56 +111,24 @@ const clSlots = Array.from(
 </script>
 
 <style>
-  .main { min-height: 100vh; padding: 3rem 0 6rem; }
-  .container { max-width: var(--measure); margin-inline: auto; padding-inline: var(--gutter); }
-
   /* The whole panel is the link, so there is no small target to hit. */
-  .featured {
-    display: block; text-decoration: none;
-    background: oklch(0.11 0.024 222); border: 1px solid oklch(0.70 0.12 218 / 18%);
-    border-radius: 8px; padding: 2rem; margin-bottom: 2rem;
-    transition: border-color 0.15s, background 0.15s;
-  }
-  .featured:hover { border-color: oklch(0.70 0.12 218 / 45%); background: oklch(0.13 0.026 222); }
-  .featured:hover .featured-name { color: oklch(0.70 0.12 218); }
-  .featured-top { display: flex; gap: 2rem; justify-content: space-between; flex-wrap: wrap; margin-bottom: 1.5rem; }
-  .featured-label { font-size: 9px; letter-spacing: 3px; text-transform: uppercase; color: oklch(0.70 0.12 218); margin: 0 0 0.5rem; }
-  .featured-name { font-size: 1.75rem; font-weight: 700; color: oklch(0.93 0.008 220); margin: 0 0 0.5rem; transition: color 0.15s; }
-  .featured-desc { font-size: 13px; color: oklch(0.60 0.030 220); line-height: 1.6; margin: 0 0 1rem; max-width: 60ch; }
-  .featured-release { text-align: right; flex-shrink: 0; }
-  .featured-version { font-family: 'Courier New', monospace; font-size: 2rem; font-weight: 700; color: oklch(0.70 0.12 218); }
-  .featured-date { font-size: 11px; color: var(--text-faint); margin: 0.375rem 0 1rem; }
-  .docker-cmd { display: block; font-family: 'Courier New', monospace; font-size: 10px; background: oklch(1 0 0 / 4%); border: 1px solid oklch(1 0 0 / 7%); color: var(--text-subtle); border-radius: 4px; padding: 0.5rem 0.75rem; white-space: nowrap; }
-
-  .download { display: inline-block; background: oklch(0.69 0.18 152 / 12%); border: 1px solid oklch(0.69 0.18 152 / 35%); color: oklch(0.75 0.15 152); border-radius: 6px; padding: 0.5rem 0.9rem; font-size: 13px; font-weight: 600; }
-  .download small { display: block; font-weight: 400; font-size: 10px; opacity: 0.75; margin-top: 2px; }
-
-  .changelog { background: oklch(0.09 0.018 222); border: 1px solid oklch(1 0 0 / 5%); border-radius: 6px; padding: 1.25rem; }
-  .changelog-title { font-size: 9px; letter-spacing: 2px; text-transform: uppercase; color: var(--text-faint); margin: 0 0 0.75rem; }
-  .changelog-row { display: flex; gap: 0.75rem; padding: 0.25rem 0; border-bottom: 1px solid oklch(1 0 0 / 3%); font-family: 'Courier New', monospace; font-size: 11px; }
-  .cl-type { flex-shrink: 0; font-weight: bold; }
-  .cl-type--feat { color: oklch(0.69 0.18 152); }
-  .cl-type--fix { color: oklch(0.76 0.16 65); }
-  .cl-type--chore { color: var(--text-faint); }
-  .cl-text { color: var(--text-subtle); }
+  .featured { display: block; color: var(--text); transition: border-color 0.15s; }
+  .featured:hover { border-color: var(--accent); text-decoration: none; }
+  .featured-top { display: flex; align-items: flex-start; gap: 1rem; padding: 1.5rem; }
+  .featured-info { flex: 1; min-width: 0; display: grid; gap: 0.5rem; }
+  .featured-desc { color: var(--text-muted); max-width: 36rem; }
+  .featured-release { text-align: right; }
+  .version { font: 600 1.375rem/1.75rem var(--mono); }
+  .featured-release .btn, .featured-release .cmd { margin-top: 0.75rem; }
+  .changelog { padding: 1rem 1.5rem; border-top: 1px solid var(--border); background: var(--bg); }
 
   .rest { margin-top: 2rem; }
-  .rest-heading { font-size: 1rem; font-weight: 600; color: oklch(0.70 0.030 220); margin: 0 0 1rem; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; }
 
-  @media (max-width: 560px) {
-    .featured { padding: 1.25rem; }
-    .featured-top { gap: 1.25rem; }
+  @media (max-width: 640px) {
+    .featured-top { flex-wrap: wrap; padding: 1rem; }
     /* Stacked under the description, a right-aligned block reads as detached. */
     .featured-release { text-align: left; width: 100%; }
-    .featured-version { font-size: 1.5rem; }
-    .docker-cmd { overflow-x: auto; }
     .changelog { padding: 1rem; }
-    /* Let the text wrap in its own column instead of hanging under the label. */
-    .changelog-row { gap: 0.5rem; align-items: baseline; }
-    .cl-type { min-width: 2.5em; }
   }
-
-  .tags { display: flex; flex-wrap: wrap; gap: 0.3rem; }
-  .tag { font-size: 10px; font-family: 'Courier New', monospace; background: oklch(1 0 0 / 4%); border: 1px solid oklch(1 0 0 / 7%); color: var(--text-subtle); border-radius: 3px; padding: 2px 8px; }
 </style>

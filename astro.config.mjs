@@ -12,28 +12,30 @@ export default defineConfig({
   site: 'https://phew.blue',
   output: 'static',
   integrations: [sitemap()],
-  // Poppins is vendored into src/assets/fonts and emitted with the build, so
-  // first paint costs no third-party round trip and the build itself needs no
-  // network for fonts — the Docker/CI build stays reproducible.
-  //
-  // These are Google's own latin-subset woff2 files (24kB for all three). Only
-  // the weights the site uses are carried: 400 body, 600 headings, 700 bold.
-  // Weight 500 was requested from Google Fonts previously but never applied.
+  // Geist (the brand's type) is vendored into src/assets/fonts and emitted with
+  // the build, so first paint costs no third-party round trip and the build
+  // itself needs no network for fonts — the Docker/CI build stays reproducible.
+  // Each is one variable file carrying every weight.
   fonts: [
     {
-      name: 'Poppins',
-      cssVariable: '--font-poppins',
+      name: 'Geist',
+      cssVariable: '--font-geist',
       provider: fontProviders.local(),
       fallbacks: ['system-ui', 'sans-serif'],
-      options: {
-        variants: [
-          { weight: 400, style: 'normal', src: ['./src/assets/fonts/poppins-400.woff2'] },
-          { weight: 600, style: 'normal', src: ['./src/assets/fonts/poppins-600.woff2'] },
-          { weight: 700, style: 'normal', src: ['./src/assets/fonts/poppins-700.woff2'] },
-        ],
-      },
+      options: { variants: [{ weight: '100 900', style: 'normal', src: ['./src/assets/fonts/Geist-Variable.woff2'] }] },
+    },
+    {
+      name: 'Geist Mono',
+      cssVariable: '--font-geist-mono',
+      provider: fontProviders.local(),
+      fallbacks: ['ui-monospace', 'monospace'],
+      options: { variants: [{ weight: '100 900', style: 'normal', src: ['./src/assets/fonts/GeistMono-Variable.woff2'] }] },
     },
   ],
+  // Code blocks carry both palettes; global.css picks one by the device's scheme.
+  markdown: {
+    shikiConfig: { themes: { light: 'github-light', dark: 'github-dark' }, defaultColor: false },
+  },
   vite: {
     plugins: [tailwindcss()],
     // The software pages refresh their release data at runtime through a
