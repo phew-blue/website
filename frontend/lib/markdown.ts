@@ -48,8 +48,8 @@ async function imageProperties(url: string, dir: string) {
   return {
     ...image,
     loading: "lazy",
-    // The text column is 44rem wide (.prose). An SVG has one file for every size.
-    ...(srcSet && { srcSet, sizes: "(max-width: 44rem) 100vw, 44rem" }),
+    // Text and images span the page, 72rem at most (--measure). An SVG has one file for every size.
+    ...(srcSet && { srcSet, sizes: "(max-width: 75rem) 100vw, 72rem" }),
   }
 }
 

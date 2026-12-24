@@ -1,2 +1,2 @@
-.header { display: grid; gap: 0.75rem; max-width: 44rem; margin-bottom: 2rem; padding-bottom: 1.5rem; border-bottom: 1px solid var(--border); }
+.header { display: grid; gap: 0.75rem; margin-bottom: 2rem; padding-bottom: 1.5rem; border-bottom: 1px solid var(--border); }
 .desc { font-size: 1.125rem; line-height: 1.625rem; color: var(--text-muted); }
