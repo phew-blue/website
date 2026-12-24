@@ -1,0 +1,266 @@
+package main
+
+import (
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"io/fs"
+	"net/http"
+	"net/url"
+	"path"
+	"strconv"
+	"strings"
+)
+
+// file is one servable file, read once at start. Nothing is looked up on a
+// disk after that, so a request path can only ever name a key of the map.
+type file struct {
+	contentType string
+	cache       string
+	plain       []byte
+	gz          []byte // nil unless the file compresses and gzip is smaller
+	etag        string
+	gzETag      string
+	vary        bool // compressible: the answer depends on Accept-Encoding
+	notFound    bool // an error page: served with status 404, never cached
+}
+
+type static struct {
+	files    map[string]*file // keyed by slash path without a leading slash
+	notFound *file            // the site's 404 page, nil if it has none
+}
+
+// Error pages that a static export writes. A request for one of them is
+// answered with the page, but with status 404.
+var errorPages = map[string]bool{
+	"404.html":              true,
+	"404/index.html":        true,
+	"_not-found.html":       true,
+	"_not-found/index.html": true,
+}
+
+type fileType struct {
+	contentType string
+	compress    bool
+	cache       string // "" means no-cache
+}
+
+const (
+	cacheShort     = "public, max-age=3600"
+	cacheImmutable = "public, max-age=31536000, immutable"
+)
+
+var fileTypes = map[string]fileType{
+	".html":        {"text/html; charset=utf-8", true, ""},
+	".css":         {"text/css; charset=utf-8", true, cacheShort},
+	".js":          {"text/javascript; charset=utf-8", true, cacheShort},
+	".mjs":         {"text/javascript; charset=utf-8", true, cacheShort},
+	".json":        {"application/json", true, ""},
+	".map":         {"application/json", true, ""},
+	".webmanifest": {"application/manifest+json", true, ""},
+	".xml":         {"application/xml", true, ""},
+	".txt":         {"text/plain; charset=utf-8", true, ""},
+	".svg":         {"image/svg+xml", true, cacheShort},
+	".png":         {"image/png", false, cacheShort},
+	".jpg":         {"image/jpeg", false, cacheShort},
+	".jpeg":        {"image/jpeg", false, cacheShort},
+	".gif":         {"image/gif", false, cacheShort},
+	".webp":        {"image/webp", false, cacheShort},
+	".avif":        {"image/avif", false, cacheShort},
+	".ico":         {"image/x-icon", false, cacheShort},
+	".woff":        {"font/woff", false, cacheShort},
+	".woff2":       {"font/woff2", false, cacheShort},
+}
+
+// newStatic reads every file in files (leaving out any whose name or folder
+// starts with a dot) and returns a handler for them.
+func newStatic(files fs.FS) (http.Handler, error) {
+	s := &static{files: map[string]*file{}}
+	err := fs.WalkDir(files, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p == "." {
+			return nil
+		}
+		if strings.HasPrefix(d.Name(), ".") {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		data, err := fs.ReadFile(files, p)
+		if err != nil {
+			return err
+		}
+		s.files[p] = newFile(p, data)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.notFound = s.files["404.html"]
+	return s, nil
+}
+
+func newFile(p string, data []byte) *file {
+	ft, ok := fileTypes[strings.ToLower(path.Ext(p))]
+	if !ok {
+		ft = fileType{"application/octet-stream", false, ""}
+	}
+	f := &file{contentType: ft.contentType, cache: ft.cache, plain: data, vary: ft.compress, notFound: errorPages[p]}
+	switch {
+	case strings.HasPrefix(p, "_next/static/"), strings.HasPrefix(p, "_img/"):
+		f.cache = cacheImmutable
+	case f.cache == "":
+		f.cache = "no-cache"
+	}
+	if f.notFound {
+		f.cache = "no-cache"
+	}
+	sum := sha256.Sum256(data)
+	tag := hex.EncodeToString(sum[:12])
+	f.etag = `"` + tag + `"`
+	f.gzETag = `"` + tag + `-gz"`
+	if ft.compress {
+		var buf bytes.Buffer
+		zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+		zw.Write(data)
+		zw.Close()
+		if buf.Len() < len(data) {
+			f.gz = buf.Bytes()
+		}
+	}
+	return f
+}
+
+// resolve finds the file for a URL path, or a place to redirect to.
+func (s *static) resolve(p string) (f *file, redirect string) {
+	if !strings.HasPrefix(p, "/") {
+		return nil, ""
+	}
+	key := p[1:]
+	switch {
+	case key == "" || strings.HasSuffix(key, "/"):
+		return s.files[key+"index.html"], ""
+	case key == "index.html" || strings.HasSuffix(key, "/index.html"):
+		// The folder URL is the canonical one; it is served directly, so
+		// this cannot loop.
+		return nil, "/" + strings.TrimSuffix(key, "index.html")
+	}
+	if f := s.files[key]; f != nil {
+		return f, ""
+	}
+	if s.files[key+"/index.html"] != nil {
+		return nil, p + "/"
+	}
+	return nil, ""
+}
+
+func (s *static) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		h.Set("Allow", "GET, HEAD")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	f, redirect := s.resolve(r.URL.Path)
+	if redirect != "" {
+		// Relative: no scheme, host or port to get wrong behind a proxy.
+		h.Set("Location", (&url.URL{Path: redirect, RawQuery: r.URL.RawQuery}).String())
+		w.WriteHeader(http.StatusMovedPermanently)
+		return
+	}
+	status := http.StatusOK
+	if f == nil || f.notFound {
+		status = http.StatusNotFound
+		if f == nil {
+			f = s.notFound
+		}
+	}
+	if f == nil {
+		h.Set("Content-Type", "text/plain; charset=utf-8")
+		h.Set("Cache-Control", "no-cache")
+		h.Set("Content-Length", "19")
+		w.WriteHeader(status)
+		if r.Method != http.MethodHead {
+			w.Write([]byte("404 page not found\n"))
+		}
+		return
+	}
+
+	body, etag := f.plain, f.etag
+	if f.vary {
+		h.Set("Vary", "Accept-Encoding")
+		if f.gz != nil && acceptsGzip(r.Header.Values("Accept-Encoding")) {
+			body, etag = f.gz, f.gzETag
+			h.Set("Content-Encoding", "gzip")
+		}
+	}
+	h.Set("ETag", etag)
+	h.Set("Cache-Control", f.cache)
+	if status == http.StatusOK && matchesETag(r.Header.Values("If-None-Match"), etag) {
+		h.Del("Content-Encoding")
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	h.Set("Content-Type", f.contentType)
+	h.Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(status)
+	if r.Method != http.MethodHead {
+		w.Write(body)
+	}
+}
+
+// acceptsGzip reports whether Accept-Encoding allows gzip: named with a
+// non-zero q, or covered by a "*" with a non-zero q and not named itself.
+func acceptsGzip(values []string) bool {
+	gzipQ, starQ := -1.0, -1.0
+	for _, v := range values {
+		for _, item := range strings.Split(v, ",") {
+			name, params, _ := strings.Cut(item, ";")
+			name = strings.ToLower(strings.TrimSpace(name))
+			if name != "gzip" && name != "*" {
+				continue
+			}
+			q := 1.0
+			for _, param := range strings.Split(params, ";") {
+				k, val, ok := strings.Cut(param, "=")
+				if ok && strings.EqualFold(strings.TrimSpace(k), "q") {
+					if f, err := strconv.ParseFloat(strings.TrimSpace(val), 64); err == nil {
+						q = f
+					} else {
+						q = 0
+					}
+				}
+			}
+			if name == "gzip" {
+				gzipQ = q
+			} else {
+				starQ = q
+			}
+		}
+	}
+	if gzipQ >= 0 {
+		return gzipQ > 0
+	}
+	return starQ > 0
+}
+
+// matchesETag implements the weak comparison If-None-Match uses: a list of
+// tags, each optionally W/-prefixed, or "*".
+func matchesETag(values []string, etag string) bool {
+	for _, v := range values {
+		for _, tag := range strings.Split(v, ",") {
+			tag = strings.TrimSpace(tag)
+			if tag == "*" || strings.TrimPrefix(tag, "W/") == etag {
+				return true
+			}
+		}
+	}
+	return false
+}

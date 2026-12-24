@@ -1,0 +1,69 @@
+package main
+
+import (
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/phew-blue/website/frontend"
+)
+
+func TestListenAddr(t *testing.T) {
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	if got := listenAddr(env(nil)); got != ":8080" {
+		t.Errorf("default: %q", got)
+	}
+	if got := listenAddr(env(map[string]string{"PORT": "9090"})); got != ":9090" {
+		t.Errorf("PORT: %q", got)
+	}
+}
+
+func TestEmbeddedSiteBuildsRoutes(t *testing.T) {
+	h, err := routes(frontend.Dist(), NewMirror(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := do(h, "GET", "/definitely-not-a-page")
+	if w.Code != 404 {
+		t.Errorf("%d", w.Code)
+	}
+	wantSecurity(t, w, "embedded 404")
+}
+
+func TestServeStopsOnCancel(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok") })
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, ln, h) }()
+
+	resp, err := http.Get("http://" + ln.Addr().String() + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(body) != "ok" {
+		t.Fatalf("body %q", body)
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("serve: %v", err)
+		}
+	case <-time.After(15 * time.Second): // generous bound; shutdown itself has 10 s
+		t.Fatal("serve did not return after cancel")
+	}
+	if c, err := net.DialTimeout("tcp", ln.Addr().String(), time.Second); err == nil {
+		c.Close()
+		t.Error("still listening after shutdown")
+	}
+}
