@@ -2,8 +2,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { MediaShell } from "@/components/media/MediaShell"
+import { MediaShell, useMedia } from "@/components/media/MediaShell"
 import { SyncChecks } from "@/components/media/SyncChecks"
+import { ApiError } from "@/lib/media/api"
 import type { Library } from "@/lib/media/types"
 import { fakeService } from "./service"
 
@@ -34,7 +35,12 @@ afterEach(() => {
   localStorage.clear()
   vi.unstubAllGlobals()
 })
-const open = () => render(<MediaShell current="sync"><SyncChecks /></MediaShell>)
+let report: ReturnType<typeof useMedia>["report"]
+const Inside = () => {
+  ({ report } = useMedia())
+  return <SyncChecks />
+}
+const open = () => render(<MediaShell current="sync"><Inside /></MediaShell>)
 
 describe("the sync checks", () => {
   it("has a group for each pattern, with its preview and its files", async () => {
@@ -43,16 +49,40 @@ describe("the sync checks", () => {
     expect(screen.getAllByRole("region").map((r) => within(r).getByRole("heading", { level: 2 }).textContent)).toEqual(["Ring", "Flash"])
 
     const video = container.querySelector("video")!
-    expect(video.getAttribute("src")).toBe("/media/api/v1/library/ring/preview")
+    expect(video.getAttribute("src")).toBe("/media/api/v1/library/ring/preview#t=0.001")
     expect([video.controls, video.hasAttribute("playsinline"), video.getAttribute("preload")]).toEqual([true, true, "metadata"])
     expect(video.getAttribute("aria-label")).toBe("Ring")
 
     const rows = ring.getAllByRole("listitem")
-    expect(rows[0].textContent).toContain("EVS · 1080i50, DNxHD 185 · 484 MB")
-    expect(rows[1].textContent).toContain("Phone · 1080p50, H.264 · 9.6 MB")
+    expect(within(rows[0]).getByText("EVS")).toBeTruthy()
+    expect(rows[0].textContent).toContain("1080i50, DNxHD 185 · 484 MB")
+    expect(within(rows[1]).getByText("Phone")).toBeTruthy()
+    expect(rows[1].textContent).toContain("1080p50, H.264 · 9.6 MB")
     // A plain link, with a name that tells it from the others.
     const link = ring.getByRole("link", { name: "Download EVS, 1080i50, DNxHD 185" })
-    expect([link.textContent, link.getAttribute("href")]).toEqual(["Download", "/media/api/v1/library/ring-a.mxf"])
+    expect([link.textContent, link.getAttribute("href"), link.getAttribute("target")])
+      .toEqual(["Download", "/media/api/v1/library/ring-a.mxf", null])
+  })
+
+  it("opens a download in a new tab while signed out, so the page isn't lost to the login", async () => {
+    open()
+    await screen.findByRole("region", { name: "Ring" })
+    service.all = "signed-out"
+    await act(async () => { fireEvent(window, new Event("focus")) })
+    expect(screen.queryByRole("alert")).toBeNull()
+    act(() => report(new ApiError("signed-out", "")))
+    const link = screen.getByRole("link", { name: "Download EVS, 1080i50, DNxHD 185 (opens in a new tab)" })
+    expect(link.getAttribute("target")).toBe("_blank")
+    service.all = undefined
+    await act(async () => { fireEvent(window, new Event("focus")) })
+    expect(screen.getByRole("link", { name: "Download EVS, 1080i50, DNxHD 185" }).getAttribute("target")).toBeNull()
+  })
+
+  it("shows the service's own words when it refuses", async () => {
+    service.replies["GET /library"] = undefined!
+    open()
+    expect((await screen.findByRole("alert")).textContent).toContain("No such thing.")
+    expect(screen.queryByText("Loading…")).toBeNull()
   })
 
   it("says that the files are untried", async () => {

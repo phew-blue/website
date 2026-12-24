@@ -6,6 +6,8 @@
 @media (max-width: 560px) {
   .link { padding-inline: 0.5rem; }
 }
+/* With Media, the header is one of the section's too: full-size targets. */
+.links:has(.media) .link { display: flex; align-items: center; min-height: 44px; }
 /* Room for a fourth item on narrow phones. */
 @media (max-width: 380px) {
   .links:has(.media) { gap: 0; }

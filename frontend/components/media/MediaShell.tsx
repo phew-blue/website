@@ -19,10 +19,12 @@ const TABS = [
   { id: "sync", label: "Sync checks" },
 ] as const
 
+/** The functions stay the same ones, so effects can depend on them. */
 export interface JobsState {
   /** Newest first. */
   list: Job[]
   cleared: Cleared[]
+  /** Puts a job on top, or in the place of the same job. */
   add(job: Job): void
   /** Rejects if it couldn't be removed. */
   remove(id: string): Promise<void>
@@ -32,8 +34,13 @@ export interface JobsState {
 interface Media {
   options: Options
   jobs: JobsState
-  /** Shows a request's failure above the page. */
+  /**
+   * Takes a request that failed for lack of a login or of an answer, and says
+   * so above the page. Ignores one that was stopped. Throws anything else
+   * back: a refusal is for whoever asked to show, and the rest is a bug.
+   */
   report(e: unknown): void
+  signedOut: boolean
   /** Goes up each time the service is reached again, for asking anew for what didn't load. */
   connection: number
 }
@@ -59,28 +66,64 @@ export function MediaShell({ current, children }: { current: (typeof TABS)[numbe
   const [trouble, setTrouble] = useState<ApiError>()
   const [trying, setTrying] = useState(false)
   const busy = useRef(false)
+  /** The page came back while an attempt was under way, perhaps too late for it. */
+  const cameBack = useRef(false)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const tryAgain = useRef<HTMLButtonElement>(null)
 
-  const report = useCallback((e: unknown) => setTrouble(e instanceof ApiError ? e : new ApiError("down", "")), [])
+  /** Shows what went wrong with one of the shell's own requests. */
+  const failed = useCallback((e: unknown) => {
+    if (!(e instanceof ApiError)) throw e
+    setTrouble(now => now?.kind === "signed-out" ? now : e)
+  }, [])
+
+  const report = useCallback((e: unknown) => {
+    if (e instanceof DOMException && e.name === "AbortError") return
+    if (e instanceof ApiError && e.kind === "refused") throw e
+    failed(e)
+  }, [failed])
+
+  /** Every change to the list made here, for a list that was asked for before it. */
+  const changes = useRef<((list: Job[]) => Job[])[]>([])
+
+  const change = useCallback((make: (list: Job[]) => Job[]) => {
+    changes.current.push(make)
+    setJobs(now => ({ ...now, jobs: make(now.jobs) }))
+  }, [])
+
+  const loadJobs = useCallback(async () => {
+    const before = changes.current.length
+    const reply = await api.jobs()
+    const since = changes.current.slice(before)
+    return { ...reply, jobs: since.reduce((jobs, make) => make(jobs), reply.jobs) }
+  }, [])
 
   const connect = useCallback(async () => {
     if (busy.current) return
     busy.current = true
     setTrying(true)
     try {
-      // The settings on screen were picked from the first options, so those stay.
-      const [opts, jobs] = await Promise.all([options ?? api.options(), api.jobs()])
-      setOptions(opts)
-      setJobs(jobs)
-      setTrouble(undefined)
-      setConnection(n => n + 1)
-      save(DEVICE_MARK, true)
-    } catch (e) {
-      report(e)
+      do {
+        cameBack.current = false
+        try {
+          // The settings on screen were picked from the first options, so those stay.
+          const [opts, jobs] = await Promise.all([options ?? api.options(), loadJobs()])
+          if (tryAgain.current && document.activeElement === tryAgain.current) heading.current?.focus()
+          setOptions(opts)
+          setJobs(jobs)
+          setTrouble(undefined)
+          setConnection(n => n + 1)
+          save(DEVICE_MARK, true)
+          return
+        } catch (e) {
+          failed(e)
+        }
+      } while (cameBack.current)
     } finally {
       busy.current = false
       setTrying(false)
     }
-  }, [options, report])
+  }, [options, loadJobs, failed])
 
   const started = useRef(false)
   useEffect(() => {
@@ -91,9 +134,10 @@ export function MediaShell({ current, children }: { current: (typeof TABS)[numbe
 
   // Back from signing in on another tab, or from a phone's sleep.
   useEffect(() => {
-    if (!trouble) return
     const back = () => {
-      if (document.visibilityState === "visible") void connect()
+      if (document.visibilityState !== "visible") return
+      if (busy.current) cameBack.current = true
+      else if (trouble) void connect()
     }
     window.addEventListener("focus", back)
     document.addEventListener("visibilitychange", back)
@@ -103,25 +147,25 @@ export function MediaShell({ current, children }: { current: (typeof TABS)[numbe
     }
   }, [trouble, connect])
 
-  const media = useMemo<Media | null>(() => options ? {
-    options,
-    report,
-    connection,
-    jobs: {
-      list,
-      cleared,
-      add: job => setJobs(now => ({ ...now, jobs: [job, ...now.jobs] })),
-      async remove(id) {
-        await api.remove(id)
-        setJobs(now => ({ ...now, jobs: now.jobs.filter(j => j.id !== id) }))
-      },
-      refresh: () => { api.jobs().then(setJobs, report) },
+  const jobActions = useMemo(() => ({
+    add: (job: Job) => change(jobs =>
+      jobs.some(j => j.id === job.id) ? jobs.map(j => j.id === job.id ? job : j) : [job, ...jobs]),
+    async remove(id: string) {
+      await api.remove(id)
+      change(jobs => jobs.filter(j => j.id !== id))
     },
-  } : null, [options, report, connection, list, cleared])
+    refresh: () => { loadJobs().then(setJobs, failed) },
+  }), [change, loadJobs, failed])
+
+  const signedOut = trouble?.kind === "signed-out"
+  const media = useMemo<Media | null>(
+    () => options ? { options, report, signedOut, connection, jobs: { list, cleared, ...jobActions } } : null,
+    [options, report, signedOut, connection, list, cleared, jobActions],
+  )
 
   return (
     <>
-      <PageHeader title="Media" />
+      <PageHeader title="Media" heading={heading} />
       <nav aria-label="Media" className={styles.tabs}>
         {TABS.map(({ id, label }) => (
           <a key={id} href={`/media/${id}/`} className={styles.tab} aria-current={id === current ? "page" : undefined}>
@@ -134,14 +178,14 @@ export function MediaShell({ current, children }: { current: (typeof TABS)[numbe
           tone="warn"
           className={styles.trouble}
           title={TITLES[trouble.kind] ?? trouble.message}
-          action={trouble.kind === "signed-out" ? (
+          action={signedOut ? (
             <Action asChild>
               <a href={`/media/${current}/`} target="_blank" rel="noopener">
                 Sign in again<span className="sr-only"> (opens in a new tab)</span>
               </a>
             </Action>
           ) : (
-            <Action onClick={connect}>{trying ? "Trying again…" : "Try again"}</Action>
+            <Action ref={tryAgain} onClick={connect}>{trying ? "Trying again…" : "Try again"}</Action>
           )}
         />
       )}

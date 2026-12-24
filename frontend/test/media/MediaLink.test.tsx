@@ -23,6 +23,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   localStorage.clear()
+  sessionStorage.clear()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   process.off("unhandledRejection", uncaught)
@@ -62,6 +63,46 @@ describe("the menu's Media item", () => {
     await answered()
     expect(link()).toBeNull()
     expect(uncaught).not.toHaveBeenCalled()
+  })
+
+  it("shows at once on the next page of the visit, and still asks", async () => {
+    localStorage.setItem("media.device", "true")
+    fetched.mockImplementation(async () => Response.json({ user: "sam" }))
+    render(<Navigation />)
+    await screen.findByRole("link", { name: "Media" })
+    cleanup()
+    fetched.mockReset()
+    fetched.mockReturnValue(new Promise(() => {}))
+    render(<Navigation />)
+    expect(link()).toBeTruthy()
+    expect(fetched).toHaveBeenCalledTimes(1)
+  })
+
+  it("goes at the first no, and stays gone on the next page", async () => {
+    localStorage.setItem("media.device", "true")
+    fetched.mockResolvedValueOnce(Response.json({ user: "sam" }))
+    render(<Navigation />)
+    await screen.findByRole("link", { name: "Media" })
+    cleanup()
+    fetched.mockImplementation(async () => new Response("", { status: 401 }))
+    render(<Navigation />)
+    await waitFor(() => expect(link()).toBeNull())
+    cleanup()
+    render(<Navigation />)
+    expect(link()).toBeNull()
+  })
+
+  it("stays while there is no network, which is no answer", async () => {
+    localStorage.setItem("media.device", "true")
+    fetched.mockResolvedValueOnce(Response.json({ user: "sam" }))
+    render(<Navigation />)
+    await screen.findByRole("link", { name: "Media" })
+    cleanup()
+    fetched.mockReset()
+    fetched.mockRejectedValue(new TypeError("Failed to fetch"))
+    render(<Navigation />)
+    await answered()
+    expect(link()).toBeTruthy()
   })
 
   it("stays hidden when the device keeps nothing", async () => {

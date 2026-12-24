@@ -2,12 +2,13 @@
 
 import { useEffect, useId, useState } from "react"
 
+import { Banner } from "@/brand/kit/Banner"
 import { EmptyState } from "@/brand/kit/EmptyState"
 import { List, ListRow } from "@/brand/kit/ListRow"
-import { api } from "@/lib/media/api"
+import { api, ApiError } from "@/lib/media/api"
 import type { Library } from "@/lib/media/types"
 import { bytes } from "@/lib/media/when"
-import { Action } from "./controls"
+import { Download } from "./Download"
 import { Loading, useMedia } from "./MediaShell"
 import styles from "./SyncChecks.module.css"
 
@@ -19,23 +20,27 @@ export function SyncChecks() {
   const { connection, report } = useMedia()
   const [library, setLibrary] = useState<Library>()
   const [failed, setFailed] = useState(false)
+  const [refusal, setRefusal] = useState<string>()
   const loaded = library !== undefined
 
   useEffect(() => {
     if (loaded) return
     let wanted = true
     setFailed(false)
+    setRefusal(undefined)
     api.library().then(
       got => { if (wanted) setLibrary(got) },
       (e: unknown) => {
         if (!wanted) return
         setFailed(true)
-        report(e)
+        if (e instanceof ApiError && e.kind === "refused") setRefusal(e.message)
+        else report(e)
       },
     )
     return () => { wanted = false }
   }, [loaded, connection, report])
 
+  if (refusal) return <Banner tone="warn" title={refusal} />
   if (!library) return failed ? null : <Loading />
   if (!library.groups.length) return <EmptyState title="There are no sync checks yet." />
   return (
@@ -52,13 +57,21 @@ function Group({ title, preview, files }: Library["groups"][number]) {
     <section className="section" aria-labelledby={heading}>
       <h2 id={heading}>{title}</h2>
       <div className={styles.group}>
-        <video className={styles.video} src={preview} aria-label={title} controls playsInline preload="metadata" />
+        {/* From just after the start, or an iPhone shows no picture until it is played. */}
+        <video className={styles.video} src={`${preview}#t=0.001`} aria-label={title} controls playsInline preload="metadata" />
         <List>
           {files.map(({ machine, format, name, bytes: size, url }) => (
             <ListRow
               key={name}
-              title={<span className={styles.file}>{machine} · {format} · <span className={styles.size}>{bytes(size)}</span></span>}
-              actions={<Action asChild><a href={url} aria-label={`Download ${machine}, ${format}`}>Download</a></Action>}
+              className={styles.file}
+              title={machine}
+              meta={(
+                <span className={styles.facts}>
+                  <span>{format}</span>
+                  <span><span className={styles.dot}> · </span>{bytes(size)}</span>
+                </span>
+              )}
+              actions={<Download href={url} what={`${machine}, ${format}`} />}
             />
           ))}
         </List>

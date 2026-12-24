@@ -115,6 +115,54 @@ describe("reaching the service", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("Not for you.")
   })
 
+  it("moves on to the heading when Try again worked and had the focus", async () => {
+    service.all = "down"
+    open()
+    const button = await screen.findByRole("button", { name: "Try again" })
+    button.focus()
+    fireEvent.click(button)
+    await waitFor(() => expect(button.textContent).toBe("Try again"))
+    expect(document.activeElement).toBe(button)
+    service.all = undefined
+    fireEvent.click(button)
+    await screen.findByLabelText("Typed")
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }))
+  })
+
+  it("leaves the focus alone when it is elsewhere", async () => {
+    open()
+    const input = await screen.findByLabelText("Typed")
+    act(() => media.report(new ApiError("down", "")))
+    input.focus()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+    expect(document.activeElement).toBe(input)
+  })
+
+  it.each(["focus", "visible"] as const)("tries once more when the page came back during an attempt that failed (%s)", async (how) => {
+    // The very first attempt: it hangs, like one from before a phone's sleep.
+    const answers: ((r: Response) => void)[] = []
+    service.fetch.mockImplementation(() => new Promise(resolve => answers.push(resolve)))
+    open()
+    expect(answers).toHaveLength(2)
+    await comeBack(how)
+    await comeBack(how)
+    expect(answers).toHaveLength(2)
+    await act(async () => answers.splice(0).forEach(answer => answer(new Response("", { status: 503 }))))
+    expect(answers).toHaveLength(2)
+    // Only once.
+    await act(async () => answers.splice(0).forEach(answer => answer(new Response("", { status: 503 }))))
+    expect(answers).toHaveLength(0)
+    expect(screen.getByRole("alert").textContent).toContain(DOWN)
+  })
+
+  it("doesn't try again after an attempt that worked, whoever came back during it", async () => {
+    open()
+    await comeBack()
+    await screen.findByLabelText("Typed")
+    expect(service.asked("/jobs")).toBe(1)
+  })
+
   it.each(["focus", "visible"] as const)("carries on by itself when the page is back (%s)", async (how) => {
     service.all = "signed-out"
     open()
@@ -134,6 +182,37 @@ describe("reaching the service", () => {
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
     await comeBack("visible")
     expect(service.asked("/jobs")).toBe(1)
+  })
+})
+
+describe("report", () => {
+  it("leaves aborts alone, and throws back what isn't about the connection", async () => {
+    open()
+    await screen.findByLabelText("Typed")
+    act(() => media.report(new DOMException("stopped", "AbortError")))
+    const refusal = new ApiError("refused", "Type a name first.", "invalid", "details.name")
+    expect(() => media.report(refusal)).toThrow(refusal)
+    const bug = new TypeError("x is undefined")
+    expect(() => media.report(bug)).toThrow(bug)
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("never puts a lesser message over being signed out", async () => {
+    open()
+    await screen.findByLabelText("Typed")
+    expect(media.signedOut).toBe(false)
+    act(() => media.report(new ApiError("down", "")))
+    act(() => media.report(new ApiError("signed-out", "")))
+    act(() => media.report(new ApiError("down", "")))
+    expect(screen.getByRole("alert").textContent).toContain(SIGNED_OUT)
+    expect(media.signedOut).toBe(true)
+    service.all = "down"
+    await comeBack()
+    expect(screen.getByRole("alert").textContent).toContain(SIGNED_OUT)
+    service.all = undefined
+    await comeBack()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(media.signedOut).toBe(false)
   })
 })
 
@@ -183,6 +262,46 @@ describe("once loaded", () => {
     await act(async () => media.jobs.refresh())
     expect(media.jobs.list.map((j) => j.id)).toEqual(["c"])
     expect(media.jobs.cleared).toHaveLength(1)
+  })
+
+  it("keeps its own changes over a list that was asked for before them", async () => {
+    service.replies["GET /jobs"] = { jobs: [job("a"), job("b")], cleared: [] }
+    open()
+    await screen.findByLabelText("Typed")
+    let answer!: (r: Response) => void
+    service.fetch.mockReturnValueOnce(new Promise<Response>(resolve => { answer = resolve }))
+    act(() => media.jobs.refresh())
+    act(() => media.jobs.add(job("new")))
+    service.fetch.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    await act(() => media.jobs.remove("a"))
+    await act(async () => answer(Response.json({ jobs: [job("a"), job("b"), job("c")], cleared: [] })))
+    expect(media.jobs.list.map((j) => j.id)).toEqual(["new", "b", "c"])
+    // A list asked for since then is right about both.
+    service.replies["GET /jobs"] = { jobs: [job("a")], cleared: [] }
+    await act(async () => media.jobs.refresh())
+    expect(media.jobs.list.map((j) => j.id)).toEqual(["a"])
+  })
+
+  it("replaces a job it already has", async () => {
+    service.replies["GET /jobs"] = { jobs: [job("a"), job("b")], cleared: [] }
+    open()
+    await screen.findByLabelText("Typed")
+    act(() => media.jobs.add({ ...job("b"), title: "newer" }))
+    expect(media.jobs.list.map((j) => j.title)).toEqual(["a", "newer"])
+  })
+
+  it("gives the same functions each time, so that effects can depend on them", async () => {
+    open()
+    await screen.findByLabelText("Typed")
+    const { add, remove, refresh } = media.jobs
+    const { report } = media
+    act(() => add(job("a")))
+    act(() => report(new ApiError("down", "")))
+    await comeBack()
+    expect(media.jobs.add).toBe(add)
+    expect(media.jobs.remove).toBe(remove)
+    expect(media.jobs.refresh).toBe(refresh)
+    expect(media.report).toBe(report)
   })
 
   it("leaves a job on the list that couldn't be removed, and tells who asked", async () => {
