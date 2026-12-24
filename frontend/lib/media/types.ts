@@ -13,7 +13,15 @@ export interface Options {
   sizes: { id: string; label: string }[]
   /** tb: timecode frames a second. exact: false can't count down to a time. */
   rates: { id: string; label: string; tb: number; exact: boolean }[]
-  codecs: { id: string; label: string; group: string | null; wraps: string[]; maxChannels: number }[]
+  codecs: {
+    id: string
+    label: string
+    group: string | null
+    wraps: string[]
+    /** Not there when a codec only makes MP4s, which are always stereo. */
+    maxChannels?: number
+    quality?: "low" | "standard" | "high"
+  }[]
   /** allowed[size][rate]: the codecs that exist for that pair. */
   allowed: Record<string, Record<string, string[]>>
   presets: { id: string; label: string; output: Output }[]
@@ -28,6 +36,7 @@ export interface Options {
   }
 }
 
+/** Every value is text, numbers included. */
 export interface Output {
   size: string
   rate: string

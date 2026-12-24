@@ -92,6 +92,23 @@ describe("check", () => {
     expect(check(req, options)).toBeNull()
   })
 
+  it("counts characters, once the spaces at both ends are gone", () => {
+    expect(check(ident({ name: "🔴".repeat(24) }), options)).toBeNull()
+    expect(check(ident({ name: "🔴".repeat(25) }), options)?.field).toBe("details.name")
+    const padded = `  ${"x".repeat(24)}  `
+    expect(ident({ name: padded }).details).toHaveProperty("name", "x".repeat(24))
+    expect(check(ident({ name: padded }), options)).toBeNull()
+    // A request that wasn't made by toRequest is read the same way.
+    const sent = (name: string): JobRequest => ({ kind: "ident", details: { name }, output: evs })
+    expect(check(sent(padded), options)).toBeNull()
+    expect(check(sent("   "), options)?.message).toBe("Type a name first.")
+  })
+
+  it("says one minute in the singular", () => {
+    const one = { ...options, limits: { ...options.limits, countdownSeconds: [5, 60] as [number, number] } }
+    expect(check(countdown({ seconds: 4 }), one)?.message).toBe("Between 5 seconds and 1 minute.")
+  })
+
   it("takes its limits from the options", () => {
     const tighter = { ...options, limits: { ...options.limits, clockSeconds: [10, 20] as [number, number] } }
     expect(check(clock({ seconds: 30 }), tighter)).toEqual({ field: "details.seconds", message: "Between 10 and 20 seconds." })
@@ -153,6 +170,22 @@ describe("toRequest", () => {
       const req = toRequest(kind, { ...defaults(kind), ...extra }, { ...evs, ...extra })
       expect(JSON.stringify(req)).not.toContain("extra")
       expect(Object.keys(req).sort()).toEqual(["details", "kind", "output"])
+    }
+  })
+
+  it("sends every file setting as text, lengths and tracks as numbers, ticks as true or false", () => {
+    const requests = [
+      ident(),
+      clock({ seconds: "45" }, { ...evs, tc: "10:00:00:00" }),
+      countdown({ seconds: "90" }),
+      ...options.presets.map((p) => ident({}, p.output)),
+    ]
+    for (const req of requests) {
+      for (const [field, value] of Object.entries(req.output)) expect(value, field).toBeTypeOf("string")
+      for (const [field, value] of Object.entries(req.details)) {
+        const type = ["tracks", "seconds"].includes(field) ? "number" : ["bars", "flash"].includes(field) ? "boolean" : "string"
+        expect(value, field).toBeTypeOf(type)
+      }
     }
   })
 

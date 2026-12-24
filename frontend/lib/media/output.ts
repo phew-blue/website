@@ -42,7 +42,7 @@ function count(channels: string, need: Need): number {
 
 function channelsFit(channels: string, codec: Codec | undefined, need: Need): boolean {
   const n = count(channels, need)
-  return codec !== undefined && n <= codec.maxChannels && (need.kind !== "ident" || n >= need.tracks)
+  return n <= (codec?.maxChannels ?? 0) && (need.kind !== "ident" || n >= need.tracks)
 }
 
 const wrapFits = (wrap: string, codec: Codec, need: Need) =>
@@ -50,18 +50,20 @@ const wrapFits = (wrap: string, codec: Codec, need: Need) =>
 
 /** Every combination that can be made, in the order of the options. */
 function possible(options: Options, need: Need) {
+  const codecs = options.codecs.map((codec) => ({ codec, wraps: codec.wraps.filter((w) => wrapFits(w, codec, need)) }))
   return options.sizes.flatMap(({ id: size }) =>
     options.rates
       .filter((r) => r.exact || !need.toTime)
-      .flatMap(({ id: rate, tb }) =>
-        options.codecs
-          .filter((c) => options.allowed[size]?.[rate]?.includes(c.id))
-          .flatMap((c) =>
-            c.wraps.filter((w) => wrapFits(w, c, need)).map((wrap) => ({ size, rate, tb, codec: c.id, wrap })),
-          ),
-      ),
+      .flatMap(({ id: rate, tb }) => {
+        const allowed = options.allowed[size]?.[rate] ?? []
+        return codecs
+          .filter(({ codec }) => allowed.includes(codec.id))
+          .flatMap(({ codec, wraps }) => wraps.map((wrap) => ({ size, rate, tb, codec, wrap })))
+      }),
   )
 }
+
+const quality = (codec: Codec | undefined) => ["low", "standard", "high"].indexOf(codec?.quality ?? "standard")
 
 /** False for settings kept from an older list of options, or half missing. */
 function isKnown(o: Output, options: Options): boolean {
@@ -80,21 +82,30 @@ function isKnown(o: Output, options: Options): boolean {
 
 /**
  * The nearest settings that can be made. The size is the last to change, then
- * the rate, the codec and the file type; a new rate has the same timecode
- * frames if one does. Settings it doesn't know become the first preset's.
+ * the rate, then the codec; a new rate has the same timecode frames if one
+ * does. Another codec is never of lower quality while one
+ * as good exists; then it keeps the file type, then it is the nearest in
+ * quality, then of the same group, then the first listed. Settings it doesn't
+ * know become the first preset's.
  */
 export function settle(o: Output, options: Options, need: Need): Output {
   const start = isKnown(o, options) ? o : options.presets[0].output
   const tb = options.rates.find((r) => r.id === start.rate)?.tb
+  const now = options.codecs.find((c) => c.id === start.codec)
   let best: ReturnType<typeof possible>[number] | undefined
   let least = Infinity
   for (const p of possible(options, need)) {
+    const better = quality(p.codec) - quality(now)
+    // Each line outweighs all those below it together.
     const change =
-      (p.size !== start.size ? 16 : 0) +
-      (p.rate !== start.rate ? 8 : 0) +
-      (p.codec !== start.codec ? 4 : 0) +
-      (p.tb !== tb ? 2 : 0) +
-      (p.wrap !== start.wrap ? 1 : 0)
+      (p.size !== start.size ? 512 : 0) +
+      (p.rate !== start.rate ? 256 : 0) +
+      (p.codec !== now ? 128 : 0) +
+      Math.max(0, -better) * 32 + // at most 2 steps
+      (p.tb !== tb ? 16 : 0) +
+      (p.wrap !== start.wrap ? 8 : 0) +
+      Math.max(0, better) * 2 +
+      (p.codec.group && p.codec.group === now?.group ? 0 : 1)
     if (change < least) [best, least] = [p, change]
   }
   if (!best) return start
@@ -104,14 +115,14 @@ export function settle(o: Output, options: Options, need: Need): Output {
     ...start,
     size,
     rate,
-    codec,
+    codec: codec.id,
     wrap,
-    channels: isMix(wrap) ? start.channels : nearestChannels(start.channels, options.codecs.find((c) => c.id === codec), need),
+    channels: isMix(wrap) ? start.channels : nearestChannels(start.channels, codec, need),
     layout: wrap === "mxf" ? "split" : start.layout,
   }
 }
 
-function nearestChannels(channels: string, codec: Codec | undefined, need: Need): string {
+function nearestChannels(channels: string, codec: Codec, need: Need): string {
   if (channelsFit(channels, codec, need)) return channels
   const away = (c: string) => Math.abs(count(c, need) - count(channels, need))
   return CHANNELS.filter((c) => channelsFit(c, codec, need)).reduce((a, b) => (away(b) < away(a) ? b : a))
@@ -126,7 +137,7 @@ export function choices(o: Output, options: Options, need: Need) {
   const all = possible(options, need)
   const inSize = all.filter((p) => p.size === o.size)
   const inRate = inSize.filter((p) => p.rate === o.rate)
-  const inCodec = inRate.filter((p) => p.codec === o.codec)
+  const inCodec = inRate.filter((p) => p.codec.id === o.codec)
   const codec = options.codecs.find((c) => c.id === o.codec)
   const list = (items: { id: string; label: string }[], can: (id: string) => boolean): Choice[] =>
     items.map(({ id, label }) => ({ value: id, label, disabled: !can(id) }))
@@ -134,7 +145,7 @@ export function choices(o: Output, options: Options, need: Need) {
   return {
     sizes: list(options.sizes, (id) => all.some((p) => p.size === id)),
     rates: list(options.rates, (id) => inSize.some((p) => p.rate === id)),
-    codecs: list(options.codecs, (id) => inRate.some((p) => p.codec === id)),
+    codecs: list(options.codecs, (id) => inRate.some((p) => p.codec.id === id)),
     wraps: list(
       wraps.map((id) => ({ id, label: WRAP_LABELS[id] ?? `.${id}` })),
       (id) => inCodec.some((p) => p.wrap === id),

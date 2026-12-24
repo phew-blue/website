@@ -1,4 +1,5 @@
 import type { ClockDetails, CountdownDetails, IdentDetails, JobRequest, Kind, LogoSize, Options, Output } from "./types"
+import { plural } from "./when"
 
 /*
  * What each kind of video is made from: what its form starts with, whether it
@@ -112,7 +113,7 @@ export function autoColour(name: string, colours: Options["colours"]): string {
   return (mentioned ?? find(other ?? byLetter) ?? colours[0]).hex
 }
 
-/** The longest each text may be. */
+/** The longest each text may be, in characters. */
 const LONGEST: Record<Kind, Record<string, number>> = {
   ident: { name: 24, say: 60 },
   clock: { id: 40, title: 80, episode: 80, version: 60, part: 40 },
@@ -126,10 +127,10 @@ export function check(req: JobRequest, options: Options): { field: string; messa
     v === undefined || (Number.isInteger(v) && v >= min && v <= max)
   const { limits } = options
 
-  if (req.kind === "ident" && !req.details.name) return problem("details.name", "Type a name first.")
+  if (req.kind === "ident" && !req.details.name.trim()) return problem("details.name", "Type a name first.")
   const texts = req.details as Record<string, unknown>
   for (const [key, most] of Object.entries(LONGEST[req.kind])) {
-    if (String(texts[key] ?? "").length > most) return problem(`details.${key}`, `Use at most ${most} characters.`)
+    if ([...String(texts[key] ?? "").trim()].length > most) return problem(`details.${key}`, `Use at most ${most} characters.`)
   }
 
   switch (req.kind) {
@@ -165,7 +166,7 @@ export function check(req: JobRequest, options: Options): { field: string; messa
 }
 
 /** 5 seconds, 60 minutes */
-const length = (seconds: number) => (seconds % 60 ? `${seconds} seconds` : `${seconds / 60} minutes`)
+const length = (seconds: number) => (seconds % 60 ? plural(seconds, "second") : plural(seconds / 60, "minute"))
 
 function isTimecode(tc: string, tb: number): boolean {
   const m = /^(\d\d):(\d\d):(\d\d):(\d\d)$/.exec(tc)

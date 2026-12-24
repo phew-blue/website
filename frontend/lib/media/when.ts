@@ -23,9 +23,11 @@ export function bytes(n: number): string {
   return `${mb < 9.95 ? Number(mb.toFixed(1)) : Math.round(mb)} MB`
 }
 
+/** 1 minute, 2 minutes */
+export const plural = (n: number, unit: string): string => `${n} ${unit}${n === 1 ? "" : "s"}`
+
 /** about 14 minutes, about 2 hours */
 export function roughly(seconds: number): string {
   const minutes = Math.max(1, Math.round(seconds / 60))
-  const [n, unit] = minutes < 120 ? [minutes, "minute"] : [Math.round(minutes / 60), "hour"]
-  return `about ${n} ${unit}${n === 1 ? "" : "s"}`
+  return `about ${minutes < 120 ? plural(minutes, "minute") : plural(Math.round(minutes / 60), "hour")}`
 }
