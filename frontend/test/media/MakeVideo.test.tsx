@@ -13,6 +13,7 @@ const ident = (name = "Red"): JobRequest => ({ kind: "ident", details: { name, t
 const estimate = (change: Partial<Estimate> = {}): Estimate =>
   ({ bytes: 135e6, seconds: 60, warn: false, fits: true, startAt: null, ...change })
 const SIGNED_OUT = "You've been signed out."
+const DOWN = "The video service isn't answering."
 
 let service: ReturnType<typeof fakeService>
 beforeEach(() => {
@@ -197,6 +198,18 @@ describe("making it", () => {
     expect(screen.queryByText("Making “Red”.")).toBeNull()
   })
 
+  it.each(["ready", "failed", "gone"])("stops saying so once that video is %s", async (end) => {
+    const waiting = { id: "1", title: "Red", state: "waiting", request: ident() }
+    await open()
+    await make()
+    service.replies["GET /jobs"] = { jobs: [{ ...waiting, state: "drawing" }], cleared: [] }
+    await wait(1000)
+    expect(screen.getByText("Making “Red”.")).toBeTruthy()
+    service.replies["GET /jobs"] = { jobs: end === "gone" ? [] : [{ ...waiting, state: end }], cleared: [] }
+    await wait(1000)
+    expect(screen.queryByText("Making “Red”.")).toBeNull()
+  })
+
   it("makes one video of two quick taps, and is off until the answer", async () => {
     let answer!: (r: Response) => void
     service.replies["POST /jobs"] = () => new Promise<Response>((resolve) => { answer = resolve })
@@ -307,12 +320,34 @@ describe("making it", () => {
     expect(jobs.list).toHaveLength(1)
   })
 
+  it("finds a video that was made though its reply was lost, with nothing else on the list", async () => {
+    await open()
+    service.replies["POST /jobs"] = "down"
+    await make()
+    expect(jobs.list).toEqual([])
+    service.replies["GET /jobs"] = { jobs: [{ id: "1", title: "Red", state: "waiting", request: ident() }], cleared: [] }
+    await wait(5000)
+    expect(jobs.list.map((j) => j.id)).toEqual(["1"])
+    expect(screen.queryByText(DOWN)).toBeNull()
+  })
+
+  it("doesn't say that there is no answer once there is one again", async () => {
+    await open()
+    service.all = "down"
+    await wait(400)
+    expect(screen.getAllByText(DOWN)).toHaveLength(2)
+    service.all = undefined
+    await comeBack()
+    expect(screen.queryByText(DOWN)).toBeNull()
+    expect(screen.getByText("Working out the size…")).toBeTruthy()
+  })
+
   it("says by the button as well that there was no answer", async () => {
     await open()
     service.replies["POST /jobs"] = service.replies["POST /estimate"] = "down"
     await wait(400)
     await make()
     // Above the page, and by the button only once.
-    expect(screen.getAllByText("The video service isn't answering.")).toHaveLength(2)
+    expect(screen.getAllByText(DOWN)).toHaveLength(2)
   })
 })

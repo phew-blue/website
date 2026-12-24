@@ -21,14 +21,15 @@ const TABS = [
 ] as const
 
 /**
- * The videos. While one is being made, the list is asked for every second.
+ * The videos. While one is being made, the list is asked for every second, on
+ * the pages that show it.
  * The functions stay the same ones, so effects can depend on them.
  */
 export interface JobsState {
   /** Newest first. */
   list: Job[]
   cleared: Cleared[]
-  /** Puts a job on top, or in the place of the same job. */
+  /** Puts a new job on top. One the list has had already is left as the list has it, or gone. */
   add(job: Job): void
   /** Deletes a finished job, and stops any other. Rejects if it couldn't. */
   remove(id: string): Promise<void>
@@ -58,7 +59,7 @@ export function ownWords(e: unknown): string | undefined {
   return e.kind === "down" ? DOWN : e.message
 }
 
-/** How often the list is asked for while a video is being made, in milliseconds: usually, and in trouble. */
+/** How often the list is asked for, in milliseconds: while a video is being made, and in trouble. */
 const OFTEN = 1000
 const SELDOM = 5000
 
@@ -104,8 +105,10 @@ export function MediaShell({ current, children }: { current: (typeof TABS)[numbe
     failed(e)
   }, [failed])
 
-  /** Every change to the list made here, for a list that was asked for before it. */
+  /** The changes to the list made here since it was last asked for, which that answer may not know of. */
   const changes = useRef<((list: Job[]) => Job[])[]>([])
+  /** Every job that has been on the list. */
+  const known = useRef(new Set<string>())
 
   const change = useCallback((make: (list: Job[]) => Job[]) => {
     changes.current.push(make)
@@ -113,10 +116,10 @@ export function MediaShell({ current, children }: { current: (typeof TABS)[numbe
   }, [])
 
   const loadJobs = useCallback(async () => {
-    const before = changes.current.length
+    changes.current = []
     const reply = await api.jobs()
-    const since = changes.current.slice(before)
-    return { ...reply, jobs: since.reduce((jobs, make) => make(jobs), reply.jobs) }
+    for (const { id } of reply.jobs) known.current.add(id)
+    return { ...reply, jobs: changes.current.reduce((jobs, make) => make(jobs), reply.jobs) }
   }, [])
 
   /** Asks for the list, and for the options if there are none yet. An answer ends any trouble. */
@@ -179,9 +182,11 @@ export function MediaShell({ current, children }: { current: (typeof TABS)[numbe
 
   const signedOut = trouble?.kind === "signed-out"
   const unfinished = list.some(job => !isFinished(job))
+  // Without an answer there may be videos that nobody here knows of.
+  const asks = trouble?.kind === "down" || (unfinished && !signedOut && current !== "sync")
   const pause = trouble ? SELDOM : OFTEN
   useEffect(() => {
-    if (!unfinished || signedOut) return
+    if (!asks) return
     let next: ReturnType<typeof setTimeout> | undefined
     const wait = () => {
       next = setTimeout(async () => {
@@ -194,11 +199,15 @@ export function MediaShell({ current, children }: { current: (typeof TABS)[numbe
       clearTimeout(next)
       next = undefined
     }
-  }, [unfinished, signedOut, pause, connect])
+  }, [asks, pause, connect])
 
   const jobActions = useMemo(() => ({
-    add: (job: Job) => change(jobs =>
-      jobs.some(j => j.id === job.id) ? jobs.map(j => j.id === job.id ? job : j) : [job, ...jobs]),
+    add(job: Job) {
+      // The reply came late: the list has shown this job since, and may know that it was deleted.
+      if (known.current.has(job.id)) return
+      known.current.add(job.id)
+      change(jobs => jobs.some(j => j.id === job.id) ? jobs : [job, ...jobs])
+    },
     async remove(id: string) {
       await api.remove(id).catch((e: unknown) => {
         // Gone already is as good.

@@ -3,11 +3,12 @@
 import { useEffect, useId, useRef, useState } from "react"
 
 import { api, isRefusal } from "@/lib/media/api"
-import type { Estimate, JobRequest } from "@/lib/media/types"
+import { isFinished } from "@/lib/media/jobs"
+import type { Estimate, Job, JobRequest } from "@/lib/media/types"
 import { bytes, roughly } from "@/lib/media/when"
 import { Action, Wrong } from "./controls"
 import { goToProblem, type Problem } from "./field"
-import { ownWords, useMedia } from "./MediaShell"
+import { DOWN, ownWords, useMedia } from "./MediaShell"
 import { useOnce } from "./useOnce"
 
 /** How long the form has to be left alone before its size is worked out. */
@@ -30,7 +31,7 @@ export function MakeVideo({ request, check, onProblem }: Props) {
 
   // Each answer is kept with what it is about, and shows for nothing else.
   const [answer, setAnswer] = useState<{ key: string; estimate?: Estimate; refusal?: string }>()
-  const [outcome, setOutcome] = useState<{ key: string; made?: string; refusal?: string }>()
+  const [outcome, setOutcome] = useState<{ key: string; made?: Job; refusal?: string }>()
   const [sending, setSending] = useState(false)
   const once = useOnce()
   const about = useId()
@@ -45,6 +46,12 @@ export function MakeVideo({ request, check, onProblem }: Props) {
     setDeleted(n => n + 1)
     setOutcome(now => now?.refusal ? undefined : now)
   }, [jobs.list])
+
+  // Not true any more once the service is reached again.
+  useEffect(() => {
+    setAnswer(now => now?.refusal === DOWN ? undefined : now)
+    setOutcome(now => now?.refusal === DOWN ? undefined : now)
+  }, [connection])
 
   useEffect(() => {
     if (signedOut || check()) return
@@ -78,7 +85,7 @@ export function MakeVideo({ request, check, onProblem }: Props) {
     try {
       const job = await api.make(request)
       jobs.add(job)
-      setOutcome({ key: latest.current, made: job.title })
+      setOutcome({ key: latest.current, made: job })
       return true
     } catch (e) {
       // What has been changed since isn't the field's problem any more.
@@ -93,6 +100,7 @@ export function MakeVideo({ request, check, onProblem }: Props) {
 
   const { estimate, refusal } = answer?.key === key ? answer : {}
   const result = outcome?.key === key ? outcome : undefined
+  const isMaking = jobs.list.some(j => j.id === result?.made?.id && !isFinished(j))
   return (
     <div className="flex flex-col gap-s3">
       <p id={about} className="min-h-s5 text-sm text-text-muted">
@@ -115,7 +123,7 @@ export function MakeVideo({ request, check, onProblem }: Props) {
       </Action>
       {result?.refusal && <Wrong>{result.refusal}</Wrong>}
       {/* There from the start, or what it says later isn't heard. Empty, it takes no room. */}
-      <p role="status" className="text-sm empty:-mt-s3">{result?.made && `Making “${result.made}”.`}</p>
+      <p role="status" className="text-sm empty:-mt-s3">{isMaking && `Making “${result!.made!.title}”.`}</p>
     </div>
   )
 }

@@ -20,20 +20,24 @@ import { ownWords, useMedia } from "./MediaShell"
 import { isConnected } from "./useClip"
 import { useOnce } from "./useOnce"
 
-/** A question is answered no sooner than this after it was asked, in milliseconds. */
-const READING = 500
+/**
+ * How long the second tap of a double tap can take, in milliseconds. By then
+ * something else can be under the finger: a question, or the next row.
+ */
+const DOUBLE_TAP = 500
 
 /** Every video there is, being made or finished, whichever page it was made on. */
 export function JobList() {
   const { jobs: { list, cleared, remove }, report } = useMedia()
   const id = useId()
   const heading = useRef<HTMLHeadingElement>(null)
-  const once = useOnce()
   const news = useNews(list)
   const [playing, setPlaying] = useState<string>()
   /** The job that is asked about, as it was then. */
   const [asked, setAsked] = useState<Job>()
-  const early = useRef(false)
+  const askedAt = useRef(0)
+  /** When a press last moved the rows. */
+  const movedAt = useRef(-Infinity)
 
   /** The button that asked. */
   const asker = useRef<HTMLElement>(null)
@@ -41,8 +45,7 @@ export function JobList() {
   const ask = (job: Job, button: HTMLElement) => {
     setAsked(job)
     asker.current = button
-    early.current = true
-    setTimeout(() => { early.current = false }, READING)
+    askedAt.current = performance.now()
   }
   const moveOn = () => heading.current?.focus({ preventScroll: true })
 
@@ -68,7 +71,7 @@ export function JobList() {
             <Row
               key={job.id}
               job={job}
-              once={once}
+              movedAt={movedAt}
               isPlaying={playing === job.id}
               onPlay={setPlaying}
               onAsk={ask}
@@ -87,14 +90,14 @@ export function JobList() {
             ? { title: `Delete “${asked.title}”?`, confirmLabel: "Delete" }
             : { title: `Stop making “${asked.title}”?`, confirmLabel: "Stop", cancelLabel: "Carry on" }}
           onConfirm={() => {
-            // The second tap of a double tap on the button that asked. It closes the question again.
-            if (early.current) return
+            // Tapped on the button that asked, not here. It closes the question again.
+            if (performance.now() - askedAt.current < DOUBLE_TAP) return
             return remove(asked.id).catch((e: unknown) => {
               if (!isRefusal(e)) report(e)
               throw e
             })
           }}
-          errorMessage={why}
+          errorMessage={e => isRefusal(e) ? why(e) : <UntilConnected>{why(e)}</UntilConnected>}
         />
       )}
     </section>
@@ -102,6 +105,13 @@ export function JobList() {
 }
 
 const why = (e: unknown) => ownWords(e) ?? "Sign in again at the top of the page."
+
+/** Shows what is true only until the service is reached again. */
+function UntilConnected({ children }: { children: string }) {
+  const { connection } = useMedia()
+  const [before] = useState(connection)
+  return connection === before && children
+}
 
 /** What a screen reader hears of the list: which videos were finished or failed since the last one. */
 function useNews(list: Job[]) {
@@ -120,7 +130,7 @@ function useNews(list: Job[]) {
 
 interface RowProps {
   job: Job
-  once: ReturnType<typeof useOnce>
+  movedAt: React.RefObject<number>
   isPlaying: boolean
   onPlay: (id: string | undefined) => void
   /** Asks whether to delete it, or to stop making it. */
@@ -129,12 +139,17 @@ interface RowProps {
   onGone: () => void
 }
 
-function Row({ job, once, isPlaying, onPlay, onAsk, onGone }: RowProps) {
-  const { jobs, report } = useMedia()
+function Row({ job, movedAt, isPlaying, onPlay, onAsk, onGone }: RowProps) {
+  const { jobs, connection, report } = useMedia()
   const { title, summary, state, startAt, file, preview } = job
   const row = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLVideoElement>(null)
-  const [outcome, setOutcome] = useState<{ made?: string; wrong?: string }>()
+  const close = useRef<HTMLButtonElement>(null)
+  const once = useOnce()
+  const [busy, setBusy] = useState(false)
+  const [outcome, setOutcome] = useState<{ made?: string; wrong?: string; isRefusal?: boolean }>()
+  // Only a refusal is still true once the service is reached again.
+  useEffect(() => setOutcome(now => now?.wrong && !now.isRefusal ? undefined : now), [connection])
 
   useLayoutEffect(() => {
     const here = row.current!
@@ -143,14 +158,19 @@ function Row({ job, once, isPlaying, onPlay, onAsk, onGone }: RowProps) {
   }, [])
 
   const act = (what: () => Promise<{ made: string } | void>) => once(async () => {
+    if (performance.now() - movedAt.current < DOUBLE_TAP) return false
     setOutcome(undefined)
+    setBusy(true)
     try {
       setOutcome(await what() ?? undefined)
+      movedAt.current = performance.now()
       return true
     } catch (e) {
-      setOutcome({ wrong: why(e) })
+      setOutcome({ wrong: why(e), isRefusal: isRefusal(e) })
       if (!isRefusal(e)) report(e)
       return false
+    } finally {
+      setBusy(false)
     }
   })
   const makeAgain = () => act(async () => {
@@ -175,22 +195,29 @@ function Row({ job, once, isPlaying, onPlay, onAsk, onGone }: RowProps) {
         <State job={job} />
       </div>
       <div className={styles.actions}>
-        {preview && <Action aria-label={`${isPlaying ? "Close" : "Play"} ${title}`} onClick={play}>{isPlaying ? "Close" : "Play"}</Action>}
+        {preview && <Action ref={close} aria-label={`${isPlaying ? "Close" : "Play"} ${title}`} onClick={play}>{isPlaying ? "Close" : "Play"}</Action>}
         {file && <Download href={file.url} what={title} />}
-        {state === "failed" && <Action aria-label={`Make again: ${title}`} onClick={() => void makeAgain()}>Make again</Action>}
+        {state === "failed" && (
+          <Action aria-label={`Make again: ${title}`} aria-disabled={busy || undefined} onClick={() => void makeAgain()}>Make again</Action>
+        )}
         {/* One button whatever it is called, so that it keeps its place and the focus when the video is finished. */}
         <Action
           key="remove"
           className={styles.remove}
           aria-label={`${word} ${title}`}
-          onClick={e => state === "waiting" ? void act(() => jobs.remove(job.id)) : onAsk(job, e.currentTarget)}
+          aria-disabled={busy || undefined}
+          onClick={(e) => {
+            if (busy) return
+            if (state === "waiting") void act(() => jobs.remove(job.id))
+            else onAsk(job, e.currentTarget)
+          }}
         >
           {word}
         </Action>
       </div>
       {outcome?.wrong && <Wrong>{outcome.wrong}</Wrong>}
       {state === "failed" && <p role="status" className="text-sm">{outcome?.made && `Making “${outcome.made}”.`}</p>}
-      {preview && isPlaying && <Player ref={video} src={preview} title={title} isPart={job.lane === "long"} />}
+      {preview && isPlaying && <Player ref={video} src={preview} title={title} isPart={job.lane === "long"} close={close} />}
     </div>
   )
 }
@@ -216,9 +243,11 @@ interface PlayerProps {
   title: string
   /** Whether the preview leaves out the middle. */
   isPart: boolean
+  /** The button that closes it. */
+  close: React.RefObject<HTMLElement | null>
 }
 
-function Player({ ref, src, title, isPart }: PlayerProps) {
+function Player({ ref, src, title, isPart, close }: PlayerProps) {
   const { connection, report } = useMedia()
   const [failed, setFailed] = useState(false)
   useEffect(() => setFailed(false), [connection])
@@ -231,7 +260,9 @@ function Player({ ref, src, title, isPart }: PlayerProps) {
         aria-label={`Preview of ${title}`}
         controls
         playsInline
-        onError={() => {
+        onError={(e) => {
+          // It is about to go, and the focus with it.
+          if (document.activeElement === e.currentTarget) close.current?.focus({ preventScroll: true })
           setFailed(true)
           void isConnected(report)
         }}
@@ -245,6 +276,12 @@ function Player({ ref, src, title, isPart }: PlayerProps) {
 const DISMISSED = "media.cleared"
 const isText = (v: unknown): v is string => typeof v === "string"
 
+const REASONS: Record<Cleared["reason"], string> = {
+  count: "was cleared. Only the newest 15 are kept.",
+  age: "was cleared after 30 days.",
+  space: "was cleared to make room.",
+}
+
 /** Below the list, where the oldest videos were, so that it moves none of them. */
 function Notices({ cleared, onDismiss }: { cleared: Cleared[]; onDismiss: () => void }) {
   const [dismissed, setDismissed] = useState(() => load(DISMISSED, isText) ?? "")
@@ -253,7 +290,7 @@ function Notices({ cleared, onDismiss }: { cleared: Cleared[]; onDismiss: () => 
   return (
     <Banner
       className={styles.cleared}
-      title={left.map(({ title, at }) => <span key={at + title}>{title} was cleared to make room.</span>)}
+      title={left.map(({ title, at, reason }) => <span key={at + title}>{title} {REASONS[reason]}</span>)}
       onDismiss={() => {
         const newest = left.reduce((a, b) => Date.parse(b.at) > Date.parse(a.at) ? b : a).at
         setDismissed(newest)

@@ -7,7 +7,7 @@ import { MediaShell, useMedia } from "@/components/media/MediaShell"
 import { ApiError } from "@/lib/media/api"
 import type { Job } from "@/lib/media/types"
 import { options } from "./options"
-import { fakeService, refuses } from "./service"
+import { fakeService, refuses, settled } from "./service"
 
 const DOWN = "The video service isn't answering."
 const SIGNED_OUT = "You've been signed out."
@@ -196,6 +196,55 @@ describe("reaching the service", () => {
   })
 })
 
+describe("asking again by itself", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }) })
+  afterEach(() => { vi.useRealTimers() })
+  const wait = async (ms: number) => {
+    await act(() => vi.advanceTimersByTimeAsync(ms))
+    await settled()
+  }
+
+  it("happens every five seconds while there is no answer, though nothing is being made", async () => {
+    service.all = "down"
+    open()
+    await settled()
+    await wait(4999)
+    expect(service.asked("/jobs")).toBe(1)
+    await wait(1)
+    expect(service.asked("/jobs")).toBe(2)
+    service.all = undefined
+    await wait(5000)
+    expect(typed()).toBeTruthy()
+    expect(screen.queryByRole("alert")).toBeNull()
+    await wait(60_000)
+    expect(service.asked("/jobs")).toBe(3)
+  })
+
+  it("doesn't happen while signed out or hidden", async () => {
+    service.all = "signed-out"
+    open()
+    await settled()
+    await wait(60_000)
+    expect(service.asked("/jobs")).toBe(1)
+    cleanup()
+    service.all = "down"
+    open()
+    await settled()
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
+    await wait(60_000)
+    expect(service.asked("/jobs")).toBe(2)
+  })
+
+  it.each([["sync", 1], ["idents", 3]] as const)("follows a video that is being made only where the list is: %s", async (current, times) => {
+    service.replies["GET /jobs"] = { jobs: [{ ...job("a"), state: "drawing" }], cleared: [] }
+    render(<MediaShell current={current}><Inside /></MediaShell>)
+    await settled()
+    await wait(1000)
+    await wait(1000)
+    expect(service.asked("/jobs")).toBe(times)
+  })
+})
+
 describe("report", () => {
   it("leaves aborts alone, and throws back what isn't about the connection", async () => {
     open()
@@ -293,12 +342,24 @@ describe("once loaded", () => {
     expect(media.jobs.list.map((j) => j.id)).toEqual(["a"])
   })
 
-  it("replaces a job it already has", async () => {
+  it("knows more from the list than from a late reply to Make video", async () => {
     service.replies["GET /jobs"] = { jobs: [job("a"), job("b")], cleared: [] }
     open()
     await screen.findByLabelText("Typed")
-    act(() => media.jobs.add({ ...job("b"), title: "newer" }))
-    expect(media.jobs.list.map((j) => j.title)).toEqual(["a", "newer"])
+    act(() => media.jobs.add({ ...job("b"), state: "waiting" }))
+    expect(media.jobs.list.map((j) => [j.id, j.state])).toEqual([["a", "ready"], ["b", "ready"]])
+  })
+
+  it.each(["here", "elsewhere"])("isn't given back by a late reply what was deleted %s", async (where) => {
+    service.replies["GET /jobs"] = { jobs: [job("a"), job("b")], cleared: [] }
+    service.replies["DELETE /jobs/b"] = () => new Response(null, { status: 204 })
+    open()
+    await screen.findByLabelText("Typed")
+    if (where === "here") await act(() => media.jobs.remove("b"))
+    service.replies["GET /jobs"] = { jobs: [job("a")], cleared: [] }
+    if (where === "elsewhere") await act(async () => media.jobs.refresh())
+    act(() => media.jobs.add(job("b")))
+    expect(media.jobs.list.map((j) => j.id)).toEqual(["a"])
   })
 
   it("gives the same functions each time, so that effects can depend on them", async () => {

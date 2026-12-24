@@ -37,7 +37,7 @@ function job(title: string, state: JobState, change: Partial<Job> = {}): Job {
 let service: ReturnType<typeof fakeService>
 let played: string[]
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] })
   service = fakeService()
   service.replies["GET /me"] = { user: "sam" }
   played = []
@@ -374,6 +374,28 @@ describe("the preview", () => {
   })
 })
 
+describe("a preview that fails", () => {
+  it("leaves the focus at the row's Close button", async () => {
+    await open([job("Blue", "ready"), job("Red", "ready")])
+    await press("Play Red")
+    const video = document.querySelector("video")!
+    video.tabIndex = 0
+    video.focus()
+    fireEvent.error(video)
+    await settled()
+    expect(document.activeElement).toBe(button("Close Red"))
+  })
+
+  it("leaves it alone when it is elsewhere", async () => {
+    await open([job("Red", "ready")])
+    await press("Play Red")
+    screen.getByLabelText("Typed").focus()
+    fireEvent.error(document.querySelector("video")!)
+    await settled()
+    expect(document.activeElement).toBe(screen.getByLabelText("Typed"))
+  })
+})
+
 describe("cancelling and deleting", () => {
   it("takes a waiting one out at once", async () => {
     canRemove("Red")
@@ -390,11 +412,37 @@ describe("cancelling and deleting", () => {
     canRemove("Red", "Blue")
     await open([job("Red", "waiting"), job("Blue", "waiting")])
     await press("Cancel Red")
+    await wait(499)
     await press("Cancel Blue")
     expect(removed()).toEqual(["Red"])
-    await wait(1000)
+    await wait(1)
     await press("Cancel Blue")
     expect(removed()).toEqual(["Red", "Blue"])
+  })
+
+  it("holds back only the row it is about, which shows it", async () => {
+    await open([job("Red", "waiting"), job("Blue", "waiting"), job("Old", "failed")])
+    service.replies["DELETE /jobs/Red"] = "never"
+    canRemove("Blue")
+    button("Cancel Red").focus()
+    await press("Cancel Red")
+    await press("Cancel Red")
+    expect(removed()).toEqual(["Red"])
+    expect([button("Cancel Red").getAttribute("aria-disabled"), button("Cancel Red").disabled]).toEqual(["true", false])
+    expect(document.activeElement).toBe(button("Cancel Red"))
+    expect(button("Cancel Blue").getAttribute("aria-disabled")).toBeNull()
+    // Nor can it ask to stop what is being cancelled already.
+    has([job("Red", "drawing"), job("Blue", "waiting"), job("Old", "failed")])
+    await wait(1000)
+    await press("Cancel Red")
+    expect(question()).toBeNull()
+    await press("Cancel Blue")
+    expect(removed()).toEqual(["Red", "Blue"])
+
+    service.replies["POST /jobs"] = "never"
+    await wait(500)
+    await press("Make again: Old")
+    expect(["Make again: Old", "Delete Old"].map((n) => button(n).getAttribute("aria-disabled"))).toEqual(["true", "true"])
   })
 
   it.each<[string, JobState, string, string, string, string]>([
@@ -428,9 +476,14 @@ describe("cancelling and deleting", () => {
     canRemove("Red")
     await open([job("Red", "ready")])
     await press("Delete Red")
+    await wait(499)
     await answer("Delete")
     expect(removed()).toEqual([])
     expect(titles()).toEqual(["Red"])
+    await press("Delete Red")
+    await wait(500)
+    await answer("Delete")
+    expect(removed()).toEqual(["Red"])
   })
 
   it("doesn't delete a video that was finished while it asked whether to stop", async () => {
@@ -479,6 +532,37 @@ describe("cancelling and deleting", () => {
   })
 })
 
+describe("no answer, or no login", () => {
+  it.each([["down", DOWN], ["signed-out", "Sign in again at the top of the page."]] as const)(
+    "is no longer said beside a button once the connection is back: %s", async (kind, words) => {
+      await open([job("Red", "waiting"), job("Blue", "ready")])
+      service.all = kind
+      await press("Cancel Red")
+      await press("Delete Blue")
+      await wait(500)
+      await answer("Delete")
+      // At the row, in the question, and for no answer above the page too.
+      expect(within(question()!).getByText(words)).toBeTruthy()
+      expect(screen.getAllByText(words)).toHaveLength(kind === "down" ? 3 : 2)
+      service.all = undefined
+      await comeBack()
+      expect(screen.queryByText(words)).toBeNull()
+      // The question is still open.
+      expect(question()).toBeTruthy()
+    })
+
+  it("leaves a refusal where it is", async () => {
+    service.replies["DELETE /jobs/Red"] = refuses("Not now.", { code: "busy", status: 409 })
+    await open([job("Red", "waiting"), job("Blue", "waiting")])
+    await press("Cancel Red")
+    service.all = "down"
+    await press("Cancel Blue")
+    service.all = undefined
+    await comeBack()
+    expect(row("Red").getByText("Not now.")).toBeTruthy()
+  })
+})
+
 describe("Make again", () => {
   it("posts what was asked for, once, and the new one is on top", async () => {
     const red = job("Red", "failed")
@@ -508,7 +592,7 @@ describe("what was cleared", () => {
 
   it("is told until it is dismissed, which is remembered", async () => {
     await open([], [red])
-    expect(list().getByText("Red was cleared to make room.")).toBeTruthy()
+    expect(list().getByText("Red was cleared. Only the newest 15 are kept.")).toBeTruthy()
     await press("Dismiss")
     expect(screen.queryByText(/was cleared/)).toBeNull()
     expect(document.activeElement).toBe(heading())
@@ -517,7 +601,16 @@ describe("what was cleared", () => {
     cleanup()
 
     await open([], [blue, red])
-    expect(screen.queryByText("Red was cleared to make room.")).toBeNull()
+    expect(screen.queryByText(/^Red was cleared/)).toBeNull()
     expect(screen.getByText("Blue was cleared to make room.")).toBeTruthy()
+  })
+
+  it.each([
+    ["count", "Red was cleared. Only the newest 15 are kept."],
+    ["age", "Red was cleared after 30 days."],
+    ["space", "Red was cleared to make room."],
+  ] as const)("is told with the reason: %s", async (reason, words) => {
+    await open([], [{ ...red, reason }])
+    expect(list().getByText(words)).toBeTruthy()
   })
 })
