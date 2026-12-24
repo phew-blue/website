@@ -35,7 +35,7 @@ go run .               # serve frontend/out on http://localhost:8080 (PORT chang
 scripts/brand-sync.sh v1.28.0   # vendor that version of the brand kit
 ```
 
-CI (`ci.yml` on pull requests and tags, `dev.yml` on `dev`) runs `go vet`, `go test -race`, `pnpm run verify` and `pnpm test`, then builds the image.
+CI (`ci.yml` on pull requests and tags, `dev.yml` on `dev`) runs `go vet`, `pnpm run verify` (the page build), `go test -race` (after the build, because a test checks the built `repos.json`), and `pnpm test`, then builds the image.
 
 ## Key Directories
 
@@ -52,6 +52,7 @@ CI (`ci.yml` on pull requests and tags, `dev.yml` on `dev`) runs `go vet`, `go t
 
 ## Content
 
+- A new software entry is a Markdown file in `frontend/content/software/` with its `repo` (`phew-blue/<name>`), plus an icon under `frontend/assets/`. It adds its page, lets its repo through the GitHub mirror, and needs the snapshot baseline refreshed (see The snapshot): the new page is in the build but not in `test/baseline.json`.
 - New software, posts and portfolio entries go in `frontend/content/` and must match the schemas in `lib/content.ts`. A mistake fails the build and names the file and field: an unknown field, a missing image, a file in a subfolder.
 - Images in content must be in `frontend/assets/` or `frontend/content/`; the build makes the sizes. In Markdown use `![alt](path)`: `<img>` written as HTML fails the build. GIF isn't supported.
 - `draft: true` on a post shows it in `pnpm dev` only.

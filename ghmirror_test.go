@@ -563,14 +563,17 @@ func TestLoadRepos(t *testing.T) {
 	if got := ok(fstest.MapFS{".keep": {}}); len(got) != 0 {
 		t.Errorf("missing file: %v", got)
 	}
-	for _, bad := range []string{`nope`, `{}`, `[1]`, `["other/a"]`, `["phew-blue/"]`, `["phew-blue/a/b"]`, `["phew-blue/a b"]`} {
+	if got := ok(fstest.MapFS{"repos.json": {Data: []byte(`[]`)}}); len(got) != 0 {
+		t.Errorf("empty list: %v", got)
+	}
+	for _, bad := range []string{`nope`, `{}`, `[1]`, `null`, `["other/a"]`, `["phew-blue/"]`, `["phew-blue/a/b"]`, `["phew-blue/a b"]`} {
 		if _, err := loadRepos(fstest.MapFS{"repos.json": {Data: []byte(bad)}}); err == nil {
 			t.Errorf("%s: no error", bad)
 		}
 	}
 }
 
-// The real export lists exactly the repos the content folder names.
+// The real export lists exactly the repos the content folder names, however many.
 func TestBuiltReposMatchContent(t *testing.T) {
 	data, err := os.ReadFile("frontend/out/repos.json")
 	if err != nil {
@@ -595,7 +598,7 @@ func TestBuiltReposMatchContent(t *testing.T) {
 		}
 	}
 	sort.Strings(want)
-	if len(want) != 3 || !slices.Equal(got, want) {
+	if len(want) == 0 || !slices.Equal(got, want) {
 		t.Fatalf("repos.json %v, content %v", got, want)
 	}
 }

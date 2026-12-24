@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 
 import { repoList, type RepoEntry } from "@/lib/repos"
@@ -12,8 +14,14 @@ describe("repoList", () => {
     ])
   })
 
-  it("lists the repos of the real content", () => {
-    expect(repoList()).toEqual(["phew-blue/scan", "phew-blue/wallpaper-info", "phew-blue/xeebra-ctrl"])
+  it("lists the repo of every software file, and there is one", () => {
+    const dir = join(process.cwd(), "content/software")
+    const want = readdirSync(dir)
+      .filter(name => name.endsWith(".md"))
+      .map(name => readFileSync(join(dir, name), "utf8").match(/^repo:\s*"?([^"\n]+?)"?\s*$/m)![1])
+      .sort()
+    expect(want.length).toBeGreaterThan(0)
+    expect(repoList()).toEqual(want)
   })
 
   it("fails the build for a repo outside phew-blue/", () => {

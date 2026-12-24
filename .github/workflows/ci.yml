@@ -37,11 +37,6 @@ jobs:
           # There is no go.sum: the server uses only the standard library.
           cache-dependency-path: go.mod
       - run: go vet ./...
-      # The race detector needs cgo, so a C compiler: GitHub's ubuntu-latest
-      # image has gcc. A runner without one fails here.
-      - run: go test -race ./...
-        env:
-          CGO_ENABLED: "1"
       # The pnpm version comes from packageManager in package.json.
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
         with:
@@ -59,6 +54,12 @@ jobs:
         working-directory: frontend
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # The race detector needs cgo, so a C compiler: GitHub's ubuntu-latest
+      # image has gcc. A runner without one fails here. After the page build,
+      # because the server embeds the pages and a test checks their repo list.
+      - run: go test -race ./...
+        env:
+          CGO_ENABLED: "1"
       # After the build: these tests compare it with test/baseline.json.
       - run: pnpm test
         working-directory: frontend

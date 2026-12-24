@@ -302,7 +302,7 @@ func (m *Mirror) size() int {
 
 // loadRepos reads the list of repositories the site names from repos.json in
 // the embedded files: a JSON array of "phew-blue/name". A missing file is an
-// empty list, so a bare build still starts; a malformed one is an error.
+// empty list, and so is [], so a bare build still starts; a malformed one is an error.
 func loadRepos(files fs.FS) ([]string, error) {
 	data, err := fs.ReadFile(files, "repos.json")
 	if errors.Is(err, fs.ErrNotExist) {
@@ -314,6 +314,9 @@ func loadRepos(files fs.FS) ([]string, error) {
 	var repos []string
 	if err := json.Unmarshal(data, &repos); err != nil {
 		return nil, fmt.Errorf("repos.json: %w", err)
+	}
+	if repos == nil { // the JSON was null
+		return nil, errors.New("repos.json: null, want an array")
 	}
 	for _, r := range repos {
 		if !mirrorRepoRe.MatchString(r) || r == mirrorOrg+"/." || r == mirrorOrg+"/.." {

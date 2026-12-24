@@ -97,6 +97,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if len(repos) == 0 {
+		log.Print("no repos listed (repos.json missing or empty): the GitHub mirror will answer 404 to everything")
+	}
 	h, err := routes(files, NewMirror(os.Getenv("WEBSITE_GITHUB_TOKEN"), repos))
 	if err != nil {
 		log.Fatal(err)
