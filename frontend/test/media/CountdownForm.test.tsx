@@ -152,6 +152,25 @@ describe("to a time", () => {
     expect(live()).toBeNull()
   })
 
+  it("starts the live one at the press, with what is on screen", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: new Date(2027, 0, 10, 19, 0, 0, 250) })
+    await open()
+    choose("Count", "To a time")
+    type("Counts down to", "19:30")
+    type("Title", " Kick-off ")
+    choose("Look", "Bar")
+    choose("Logo size", "Large")
+    expect(localStorage.getItem("media.live")).toBeNull()
+    vi.setSystemTime(new Date(2027, 0, 10, 19, 5, 0, 250))
+    window.addEventListener("click", (e) => e.preventDefault(), { once: true }) // jsdom can't go there
+    fireEvent.click(live()!)
+    expect(JSON.parse(localStorage.getItem("media.live")!)).toEqual({
+      target: new Date(2027, 0, 10, 19, 30).getTime(),
+      startedAt: new Date(2027, 0, 10, 19, 5, 0, 250).getTime(),
+      until: "19:30", title: "Kick-off", look: "bar", logoSize: "l",
+    })
+  })
+
   it("keeps the length for going back to it", async () => {
     await open()
     type("Minutes", "1")

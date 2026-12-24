@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 
 import { api, isRefusal } from "@/lib/media/api"
-import type { JobRequest } from "@/lib/media/types"
+import type { JobRequest, LogoSize } from "@/lib/media/types"
 import type { Problem } from "./field"
 import { useMedia } from "./MediaShell"
 
@@ -12,6 +12,8 @@ interface Clip {
   prepare(what: JobRequest & { soundSeconds?: number }): Prepared
   /** Draws one frame of what was prepared. */
   show(frame: number): void
+  /** Draws a countdown with this many seconds left, of `total`. */
+  countdown(what: { remaining: number; total: number; title: string; until: string; look: string; logoSize: LogoSize }): void
 }
 export type Prepared = { frames: number; fps: number } | { error: Problem }
 
@@ -34,18 +36,17 @@ export const isConnected = (report: (e: unknown) => void): Promise<boolean> =>
 
 /**
  * The drawing page in a frame, which is to be on the page unless this has
- * failed. It tries again when asked, and when the service is reached again.
+ * failed. It tries again when asked. Needs nothing but that page.
  */
-export function useClip() {
-  const { connection, report } = useMedia()
+export function useDrawing(onFail?: () => void) {
   const [clip, setClip] = useState<Clip | "failed">()
   const failed = clip === "failed"
 
   const fail = useCallback(() => {
     setClip("failed")
-    void isConnected(report)
-  }, [report])
-  const retry = useCallback(() => setClip(undefined), [])
+    onFail?.()
+  }, [onFail])
+  const retry = useCallback(() => setClip(now => (now === "failed" ? undefined : now)), [])
 
   const onLoad = (e: React.SyntheticEvent<HTMLIFrameElement>) => {
     const frame = e.currentTarget
@@ -66,7 +67,14 @@ export function useClip() {
     return () => clearTimeout(late)
   }, [clip, fail])
 
-  useEffect(() => setClip(now => (now === "failed" ? undefined : now)), [connection])
-
   return { clip: failed ? undefined : clip, failed, onLoad, fail, retry }
+}
+
+/** The same inside a MediaShell: it finds out why it failed, and tries again when the service is reached again. */
+export function useClip() {
+  const { connection, report } = useMedia()
+  const drawing = useDrawing(useCallback(() => void isConnected(report), [report]))
+  const { retry } = drawing
+  useEffect(retry, [connection, retry])
+  return drawing
 }

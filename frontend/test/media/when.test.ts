@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
-import { bytes, nextTime, remaining, roughly } from "@/lib/media/when"
+import { bytes, clock, nextTime, remaining, roughly } from "@/lib/media/when"
 
 // nextTime reads the device's clock, so each test says which zone the device
 // is in, and the answers are compared as moments. The zone the tests happen to
@@ -33,6 +33,9 @@ describe("nextTime in London", () => {
     expect(next(hhmm, now)).toBe(expected)
   })
 })
+
+it.each([[0, "0:00"], [5, "0:05"], [750, "12:30"], [3599, "59:59"], [3600, "1:00:00"], [86_399, "23:59:59"]])(
+  "%d seconds are %s on a clock", (seconds, text) => expect(clock(seconds)).toBe(text))
 
 it("nextTime follows the device's clock wherever it is", () => {
   deviceIn("America/New_York")

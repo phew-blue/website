@@ -3,6 +3,7 @@
 import { useId, useState } from "react"
 
 import { isTime, type Forms } from "@/lib/media/details"
+import { startLive } from "@/lib/media/live"
 import { Action, Choice, Text } from "./controls"
 import { Field, messageAt } from "./field"
 import styles from "./form.module.css"
@@ -123,7 +124,7 @@ export function CountdownForm() {
         {toTime && isTime(form.until) && (
           <div className="flex flex-col items-start gap-s1">
             <Action asChild>
-              <a href="/media/countdown/live/">Show it live</a>
+              <a href="/media/countdown/live/" onClick={() => startLive(form)}>Show it live</a>
             </Action>
             <p className="text-sm text-text-muted">Counts down on this screen, without a file.</p>
           </div>

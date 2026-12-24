@@ -48,6 +48,7 @@ export function fakeBrowser() {
     ready: Promise.resolve() as Promise<unknown>,
     prepare: vi.fn((_: Record<string, unknown>): object => ({ frames: 100, fps: 25 })),
     show: vi.fn(),
+    countdown: vi.fn((_: Record<string, unknown>) => {}),
   }
   const frame = () => document.querySelector("iframe")
 

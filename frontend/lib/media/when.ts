@@ -16,6 +16,13 @@ export function nextTime(hhmm: string, now: Date): Date {
 /** Whole seconds left until target, both in milliseconds. */
 export const remaining = (target: number, now: number): number => Math.max(0, Math.ceil((target - now) / 1000))
 
+/** 0:05, 12:30, 1:00:00 */
+export function clock(seconds: number): string {
+  const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+  const two = (n: number) => String(n).padStart(2, "0")
+  return h ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`
+}
+
 /** 135 MB, 26.6 GB */
 export function bytes(n: number): string {
   const mb = n / 1e6
