@@ -58,7 +58,8 @@ const DEFAULTS: Forms = {
 
 export const defaults = <K extends Kind>(kind: K): Forms[K] => ({ ...DEFAULTS[kind] })
 
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
+/** HH:MM */
+export const isTime = (v: string): boolean => /^([01]\d|2[0-3]):[0-5]\d$/.test(v)
 
 /**
  * A form as it was remembered on the device. Whatever is missing, broken or no
@@ -151,7 +152,7 @@ export function check(req: JobRequest, options: Options): { field: string; messa
       if (!within(req.details.seconds, limits.countdownSeconds)) {
         return problem("details.seconds", `Between ${length(min)} and ${length(max)}.`)
       }
-      if (req.details.mode === "time" && !TIME.test(req.details.until ?? "")) {
+      if (req.details.mode === "time" && !isTime(req.details.until ?? "")) {
         return problem("details.until", "Pick the time to count down to.")
       }
     }
