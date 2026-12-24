@@ -1,119 +1,12 @@
 @import "tailwindcss";
-/* Phew Blue brand palette — exposes --color-phew-* tokens + bg/text-phew-* utilities.
-   Vendored from phew-blue/brand (themes/tailwind/phew-blue.theme.css); refresh with
-   `npm run sync:brand`. Generated from the brand kit's tokens/colors.json — do not edit. */
-@import "./brand/phew-blue.theme.css";
-/* @import "tw-animate-css"; */
-/* @import "shadcn/tailwind.css"; */
+/* The brand kit's Phew Blue theme: --bg, --surface, --surface-raised, --text, --text-muted, --border, --accent,
+   --accent-text, --ok, --warn, light and dark (the visitor's device decides). Refresh with `npm run sync:brand`. */
+@import "./brand/phewblue.css";
 
-/* @custom-variant dark (&:is(.dark *)); */
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-body);
-  --font-mono: ui-monospace, "Cascadia Code", "Source Code Pro", Menlo, Consolas, monospace;
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-ring: var(--ring);
-  --color-input: var(--input);
-  --color-border: var(--border);
-  --color-destructive: var(--destructive);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-accent: var(--accent);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-muted: var(--muted);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-secondary: var(--secondary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-primary: var(--primary);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-popover: var(--popover);
-  --color-card-foreground: var(--card-foreground);
-  --color-card: var(--card);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  /* Extended palette — for calendar events, member colours, priority badges */
-  --color-palette-cyan: var(--palette-cyan);
-  --color-palette-green: var(--palette-green);
-  --color-palette-amber: var(--palette-amber);
-  --color-palette-rose: var(--palette-rose);
-  --color-palette-violet: var(--palette-violet);
-}
-
-/* ─── Signal ──────────────────────────────────────────────────────────────────
-   Near-black soaked in deep blue. Brand-meaningful tokens (primary, accents,
-   destructive) are sourced from @phew-blue/tailwind-theme via --color-phew-*;
-   the structural dark-UI neutrals stay tuned here, since the brand kit defines
-   no dark-mode background palette. Lighter scale steps (300/400) are chosen for
-   legibility on the near-black ground.
-────────────────────────────────────────────────────────────────────────────── */
-.theme-signal {
-  /* Set by <Font cssVariable="--font-poppins"> in Layout.astro; it already
-     carries the fallback stack configured in astro.config.mjs. */
-  --font-body: var(--font-poppins, system-ui, sans-serif);
-
-  /* Structural dark-UI neutrals — tuned for this site, not brand-defined */
-  --background:           oklch(0.07 0.016 225);
-  --foreground:           oklch(0.93 0.008 220);
-  --card:                 oklch(0.17 0.032 220);
-  --card-foreground:      oklch(0.93 0.008 220);
-  --popover:              oklch(0.17 0.032 220);
-  --popover-foreground:   oklch(0.93 0.008 220);
-  --secondary:            oklch(0.18 0.022 222);
-  --secondary-foreground: oklch(0.93 0.008 220);
-  --muted:                oklch(0.16 0.018 222);
-  --muted-foreground:     oklch(0.60 0.030 220);
-  --accent:               oklch(0.18 0.022 222);
-  --accent-foreground:    oklch(0.93 0.008 220);
-
-  /* Dimmed text scale. Every step clears WCAG AA (4.5:1) against --background,
-     so the 9-11px labels, dates and tags stay legible; the order below is the
-     visual hierarchy — faint is the quietest, subtle the loudest.
-       faint 4.9:1   muted 5.8:1   subtle 6.5:1
-     Measured against oklch(0.07 0.016 225) — re-measure if the ground moves. */
-  --text-faint:           oklch(0.58 0.020 220);
-  --text-muted:           oklch(0.62 0.022 220);
-  --text-subtle:          oklch(0.65 0.022 220);
-  --border:               oklch(1 0 0 / 16%);
-  --input:                oklch(1 0 0 / 16%);
-  --radius:               0.25rem;
-
-  /* Brand-driven: primary = Phew Blue (400 step, lightened for dark UI) */
-  --primary:              var(--color-phew-primary-400);
-  --primary-foreground:   var(--color-phew-grey-900);
-  --destructive:          var(--color-phew-red-400);
-  --ring:                 var(--color-phew-primary-400);
-
-  /* Sidebar: deep blue ground + brand-blue active nav */
-  --sidebar:              oklch(0.11 0.024 222);
-  --sidebar-foreground:   oklch(0.93 0.008 220);
-  --sidebar-primary:      var(--color-phew-primary-400);
-  --sidebar-primary-foreground: var(--color-phew-grey-900);
-  --sidebar-accent:       oklch(0.16 0.020 222);
-  --sidebar-accent-foreground: oklch(0.93 0.008 220);
-  --sidebar-border:       oklch(1 0 0 / 12%);
-  --sidebar-ring:         var(--color-phew-primary-400);
-
-  /* Extended palette — brand accents (calendar, members, priority badges) */
-  --palette-cyan:         var(--color-phew-sky-400);
-  --palette-green:        var(--color-phew-green-400);
-  --palette-amber:        var(--color-phew-gold);
-  --palette-rose:         var(--color-phew-coral);
-  --palette-violet:       var(--color-phew-violet-300);
-}
-
+/* Type, radii and spacing follow the kit's (phew-blue/brand, tokens/ui.json): Geist, 16 px body text and nothing under
+   12 px; corners 16 px on cards, 10 px on controls. */
 @layer base {
   * {
-    @apply border-border outline-ring/50;
     -webkit-tap-highlight-color: transparent;
   }
   /* The software pages render empty slots for release data they don't have yet
@@ -128,43 +21,37 @@
        narrower than one that doesn't, so centred content — the nav especially —
        jumps sideways as you move between pages. */
     scrollbar-gutter: stable;
+    /* #contact must not land under the sticky header. */
+    scroll-padding-top: 5rem;
   }
-
   /*
    * One page measure for the whole site. The nav and every page container
    * read it, so the logo shares a left edge with the content on every page and
    * nothing shifts as you navigate.
    */
   body {
-    --measure: 1400px;
-    --gutter: 2rem;
+    --measure: 72rem;
+    --gutter: 1.5rem;
+    --mono: var(--font-geist-mono, ui-monospace, monospace);
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-geist, system-ui, sans-serif);
+    font-size: 1rem;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
   }
   @media (max-width: 560px) {
-    body { --gutter: 1.25rem; }
+    body { --gutter: 1rem; }
   }
-
-  /* Shared page frame. Anything using .container inherits the page measure. */
-  .container {
-    max-width: var(--measure);
-    margin-inline: auto;
-    padding-inline: var(--gutter);
-  }
-  body {
-    @apply bg-background text-foreground antialiased;
-    font-family: var(--font-body, sans-serif);
-  }
-  h1, h2, h3, h4, h5, h6 {
-    font-family: var(--font-body, sans-serif);
-    font-weight: 600;
-  }
-  /* Keyboard focus. The base `* { outline-ring/50 }` only sets a colour — with
-     no width or style nothing is drawn, so keyboard users got no visible focus
-     at all against the near-black ground. :focus-visible keeps it off mouse
-     clicks. */
+  h1, h2, h3, h4 { font-weight: 600; }
+  h1 { font-size: 2rem; line-height: 1.2; letter-spacing: -0.01em; }
+  h2 { font-size: 1.375rem; line-height: 1.75rem; }
+  a { color: var(--accent); }
+  a:hover { text-decoration: underline; text-underline-offset: 3px; }
   :focus-visible {
-    outline: 2px solid var(--ring);
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
-    border-radius: 2px;
+    border-radius: 6px;
   }
 
   /* Skip link: off-screen until focused, then pinned over the sticky nav so
@@ -174,28 +61,90 @@
     left: -9999px;
     top: 0;
     z-index: 10000;
-    background: var(--card);
-    color: var(--foreground);
-    font-size: 13px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 0.875rem;
     padding: 0.6rem 1rem;
     border: 1px solid var(--border);
-    border-radius: var(--radius);
-    text-decoration: none;
+    border-radius: 10px;
   }
   .skip-link:focus-visible {
     left: 0.5rem;
     top: 0.5rem;
   }
+}
 
-  /* Prevent zoom on input focus on iOS */
-  input, select, textarea {
-    font-size: 16px !important;
+/* Pieces more than one page uses. A page's own layout stays in its component. */
+@layer components {
+  .page {
+    width: 100%;
+    max-width: calc(var(--measure) + 2 * var(--gutter));
+    margin-inline: auto;
+    padding-inline: var(--gutter);
   }
-  /* Thin scrollbar */
-  ::-webkit-scrollbar { width: 4px; }
-  ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb {
-    background: var(--border);
-    border-radius: 2px;
+  .main { min-height: 80vh; padding-block: 2.5rem 5rem; }
+  .muted { color: var(--text-muted); font-size: 0.875rem; line-height: 1.375rem; }
+
+  .section { display: grid; gap: 1rem; min-width: 0; }
+  .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+  .section-head a, .back { font-size: 0.875rem; font-weight: 500; }
+  .back { display: inline-block; margin-bottom: 1.5rem; }
+
+  /* One bordered surface, or a list of rows with rules between them. */
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }
+  .row { display: flex; align-items: center; gap: 1rem; padding: 1rem; color: var(--text); }
+  .row + .row { border-top: 1px solid var(--border); }
+  a.row:hover { background: var(--surface-raised); text-decoration: none; }
+  a.row:focus-visible { outline-offset: -2px; border-radius: 16px; }
+  .row-title { display: block; font-weight: 600; }
+
+  .pill {
+    display: inline-block; white-space: nowrap;
+    font: 500 0.8125rem/1.25rem var(--mono);
+    color: var(--accent); background: var(--bg);
+    border: 1px solid var(--border); border-radius: 99px; padding: 1px 10px;
+  }
+  .pill-warn { color: var(--warn); }
+  .tags { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .tag { font-size: 0.8125rem; line-height: 1.25rem; color: var(--text-muted); border: 1px solid var(--border); border-radius: 99px; padding: 1px 10px; }
+
+  .app-icon { width: 48px; height: 48px; flex: none; border-radius: 11px; }
+
+  .btn { display: inline-block; text-align: left; background: var(--accent); color: var(--accent-text); border-radius: 10px; padding: 0.5rem 1rem; font-weight: 500; line-height: 1.3; }
+  .btn small { display: block; font-size: 0.75rem; font-weight: 400; overflow-wrap: anywhere; }
+  a.btn:hover { opacity: 0.9; text-decoration: none; }
+  .cmd { display: block; min-width: 0; font: 400 0.875rem/1.375rem var(--mono); background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 0.5rem 0.75rem; overflow-x: auto; white-space: nowrap; }
+
+  /* A line of a changelog: "feat", then what changed. */
+  .change { display: flex; gap: 0.75rem; margin-top: 0.375rem; font-size: 0.9375rem; line-height: 1.375rem; }
+  .change-type { flex: none; min-width: 2.75rem; font: 500 0.8125rem/1.375rem var(--mono); }
+  .cl-type--feat { color: var(--ok); }
+  .cl-type--fix { color: var(--warn); }
+  .cl-type--chore { color: var(--text-muted); }
+
+  /* Rendered Markdown: the software and blog pages. */
+  .prose { max-width: 44rem; line-height: 1.7; }
+  .prose > * + * { margin-top: 1rem; }
+  .prose > * + h2 { margin-top: 2.5rem; }
+  .prose h3 { font-size: 1.125rem; }
+  .prose > * + h3 { margin-top: 1.75rem; }
+  .prose a { text-decoration: underline; text-underline-offset: 3px; }
+  .prose strong { font-weight: 600; }
+  .prose ul { list-style: disc; }
+  .prose ol { list-style: decimal; }
+  .prose ul, .prose ol { padding-left: 1.4rem; }
+  .prose li + li { margin-top: 0.4rem; }
+  .prose li::marker { color: var(--text-muted); }
+  .prose code { font-family: var(--mono); font-size: 0.875em; background: var(--surface-raised); border-radius: 6px; padding: 2px 6px; overflow-wrap: anywhere; }
+  .prose pre { background: var(--surface) !important; border: 1px solid var(--border); border-radius: 16px; padding: 1rem; overflow-x: auto; font-size: 0.875rem; line-height: 1.6; }
+  .prose pre code { background: none; padding: 0; font-size: inherit; overflow-wrap: normal; }
+  .prose pre span { color: var(--shiki-light); }
+  .prose blockquote { border-left: 3px solid var(--border); padding-left: 1rem; color: var(--text-muted); }
+  .prose hr { border: 0; border-top: 1px solid var(--border); margin-block: 2rem; }
+  .prose table { display: block; overflow-x: auto; border-collapse: collapse; font-size: 0.9375rem; }
+  .prose th, .prose td { text-align: left; padding: 0.5rem 0.75rem; border: 1px solid var(--border); }
+  .prose th { background: var(--surface-raised); font-weight: 600; }
+  @media (prefers-color-scheme: dark) {
+    .prose pre span { color: var(--shiki-dark); }
   }
 }

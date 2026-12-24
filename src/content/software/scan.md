@@ -2,6 +2,7 @@
 repo: "phew-blue/scan"
 featured: false
 displayName: "scan"
+icon: "../../assets/software/icons/scan.svg"
 summary: "Scan barcodes into named jobs, then export the results."
 tags: ["Go", "Next.js", "PostgreSQL", "OIDC"]
 install:

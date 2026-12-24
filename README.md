@@ -5,7 +5,7 @@ The [phew.blue](https://phew.blue) website — built with [Astro 6](https://astr
 ## Stack
 
 - **Framework:** Astro 6 (static output)
-- **Styling:** Tailwind CSS v4 + signal theme
+- **Styling:** Tailwind CSS v4 + the brand kit's Phew Blue theme (light and dark)
 - **Container:** `nginxinc/nginx-unprivileged` on port 8080
 - **Registry:** `ghcr.io/phew-blue/website`
 
