@@ -55,6 +55,9 @@ func TestWebfingerRejects(t *testing.T) {
 		"?resource=acct:a%b@phew.blue",
 		"?resource=https://phew.blue/",
 		"?resource=acct:@phew.blue",
+		"?resource=acct:ro\u212A@phew.blue",
+		"?resource=acct:\u017Fam@phew.blue",
+		"?resource=acct%3Aro%E2%84%AA%40phew.blue",
 	} {
 		if w := wf("GET", q); w.Code != 404 {
 			t.Errorf("%q: got %d, want 404", q, w.Code)

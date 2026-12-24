@@ -15,7 +15,9 @@ import (
 // the site never claims its identity provider speaks for other addresses.
 // The local part's narrow charset (no quotes, backslash or percent) also
 // keeps it safe to place in the JSON below unescaped.
-var webfingerRe = regexp.MustCompile(`(?i)^acct:([A-Za-z0-9._+-]+)@phew\.blue$`)
+// Case folding is limited to "acct" and the domain: a blanket (?i) would let
+// U+017F and U+212A match the s and k of the local part.
+var webfingerRe = regexp.MustCompile(`^(?i:acct):([A-Za-z0-9._+-]+)@(?i:phew\.blue)$`)
 
 // webfingerResource reads "resource" from the raw query. URL.Query() would
 // turn a literal '+' into a space; here it stays, while %3A and %40 decode.

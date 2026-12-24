@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -23,6 +25,7 @@ type fakeUpstream struct {
 	body    string
 	hold    chan struct{}
 	entered chan struct{}
+	respond func(path string) (int, string) // optional per-path override
 }
 
 func newUpstream(t *testing.T) *fakeUpstream {
@@ -33,8 +36,14 @@ func newUpstream(t *testing.T) *fakeUpstream {
 		u.calls++
 		u.uris = append(u.uris, r.URL.RequestURI())
 		u.hdr = r.Header.Clone()
-		status, body, hold := u.status, u.body, u.hold
+		status, body, hold, respond := u.status, u.body, u.hold, u.respond
 		u.mu.Unlock()
+		if respond != nil {
+			status, body = respond(r.URL.Path)
+		}
+		if status >= 300 && status < 400 {
+			w.Header().Set("Location", "/redirect-target")
+		}
 		if hold != nil {
 			u.entered <- struct{}{}
 			<-hold
@@ -92,11 +101,16 @@ func newTestMirror(t *testing.T, token string) (*Mirror, *fakeUpstream, *fakeClo
 	m.Base = u.srv.URL
 	m.Client = u.srv.Client()
 	m.Now = clk.now
+	m.Logf = func(string, ...any) {}
 	return m, u, clk
 }
 
 func get(m http.Handler, method, path string, hdr ...string) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(method, path, nil)
+	return getCtx(context.Background(), m, method, path, hdr...)
+}
+
+func getCtx(ctx context.Context, m http.Handler, method, path string, hdr ...string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, path, nil).WithContext(ctx)
 	for i := 0; i+1 < len(hdr); i += 2 {
 		r.Header.Set(hdr[i], hdr[i+1])
 	}
@@ -377,5 +391,175 @@ func TestMirrorBounds(t *testing.T) {
 	u.set(200, strings.Repeat("x", 2<<20+1))
 	if w := get(m, "GET", "/api/gh/phew-blue/big"); w.Code != 502 {
 		t.Fatalf("oversize body: %d", w.Code)
+	}
+}
+
+func TestMirrorNotFoundDropsOldCopy(t *testing.T) {
+	const path = "/api/gh/phew-blue/scan"
+	m, u, clk := newTestMirror(t, "")
+	get(m, "GET", path)
+	clk.advance(11 * time.Minute)
+	u.set(404, `{"message":"Not Found"}`)
+	get(m, "GET", path) // served stale; the refresh learns of the 404
+	m.wait()
+	if w := get(m, "GET", path); w.Code != 404 {
+		t.Fatalf("got %d %q, want 404", w.Code, w.Body)
+	}
+}
+
+func TestMirrorLogsFailures(t *testing.T) {
+	const path = "/api/gh/phew-blue/scan"
+	m, u, _ := newTestMirror(t, "SECRET-TOKEN")
+	var mu sync.Mutex
+	var lines []string
+	m.Logf = func(f string, a ...any) {
+		mu.Lock()
+		lines = append(lines, fmt.Sprintf(f, a...))
+		mu.Unlock()
+	}
+	u.set(500, `{"message":"boom"}`)
+	get(m, "GET", path)
+	m.Client = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("connection reset")
+	})}
+	get(m, "GET", "/api/gh/phew-blue/other")
+	u.set(404, `{}`)
+	m.Client = u.srv.Client()
+	get(m, "GET", "/api/gh/phew-blue/missing")
+	m.wait()
+	mu.Lock()
+	defer mu.Unlock()
+	all := strings.Join(lines, "\n")
+	if len(lines) != 2 ||
+		!strings.Contains(all, "/repos/phew-blue/scan") || !strings.Contains(all, "500") ||
+		!strings.Contains(all, "/repos/phew-blue/other") || !strings.Contains(all, "connection reset") {
+		t.Fatalf("log lines: %q", lines)
+	}
+	if strings.Contains(all, "SECRET-TOKEN") || strings.Contains(all, "Bearer") {
+		t.Fatalf("token leaked: %q", lines)
+	}
+}
+
+func TestMirrorEvictionKeepsOldCopies(t *testing.T) {
+	const real = "/api/gh/phew-blue/real"
+	m, u, clk := newTestMirror(t, "")
+	u.respond = func(p string) (int, string) {
+		if p == "/repos/phew-blue/real" {
+			return 200, `{"v":"real"}`
+		}
+		return 404, `{"message":"Not Found"}`
+	}
+	get(m, "GET", real)
+	for i := 0; i < 100; i++ {
+		get(m, "GET", "/api/gh/phew-blue/junk"+strconv.Itoa(i))
+	}
+	if n := m.size(); n != 64 {
+		t.Fatalf("size %d", n)
+	}
+	clk.advance(11 * time.Minute)
+	u.mu.Lock()
+	u.respond = func(string) (int, string) { return 500, `{}` }
+	u.mu.Unlock()
+	w := get(m, "GET", real)
+	m.wait()
+	if w.Code != 200 || w.Body.String() != `{"v":"real"}` {
+		t.Fatalf("old copy lost: %d %q", w.Code, w.Body)
+	}
+	if w := get(m, "GET", real); w.Code != 200 || w.Body.String() != `{"v":"real"}` {
+		t.Fatalf("old copy not served over the failure: %d %q", w.Code, w.Body)
+	}
+}
+
+func TestMirrorEvictionSparesRunningFetch(t *testing.T) {
+	m, u, _ := newTestMirror(t, "")
+	hold := make(chan struct{})
+	u.setHold(hold)
+	done := make(chan struct{})
+	go func() { get(m, "GET", "/api/gh/phew-blue/slow"); close(done) }()
+	<-u.entered
+	u.mu.Lock()
+	u.hold = nil
+	u.respond = func(string) (int, string) { return 404, `{}` }
+	u.mu.Unlock()
+	for i := 0; i < 100; i++ {
+		get(m, "GET", "/api/gh/phew-blue/junk"+strconv.Itoa(i))
+	}
+	m.mu.Lock()
+	_, kept := m.entries["/repos/phew-blue/slow"]
+	m.mu.Unlock()
+	close(hold)
+	<-done
+	if !kept {
+		t.Fatal("entry with a running fetch was evicted")
+	}
+}
+
+func TestMirrorNoRedirects(t *testing.T) {
+	const path = "/api/gh/phew-blue/scan"
+	for _, name := range []string{"default client", "own client"} {
+		t.Run(name, func(t *testing.T) {
+			m, u, clk := newTestMirror(t, "")
+			if name == "default client" {
+				m.Client = NewMirror("").Client
+			}
+			u.set(302, ``)
+			if w := get(m, "GET", path); w.Code != 502 {
+				t.Fatalf("302 gave %d, want 502", w.Code)
+			}
+			u.mu.Lock()
+			for _, uri := range u.uris {
+				if strings.Contains(uri, "redirect-target") {
+					t.Errorf("redirect followed: %v", u.uris)
+					break
+				}
+			}
+			u.mu.Unlock()
+
+			// A 3xx counts as an upstream failure, so an old copy stands.
+			u.set(200, `{"v":"old"}`)
+			clk.advance(2 * time.Minute)
+			get(m, "GET", path)
+			clk.advance(11 * time.Minute)
+			u.set(302, ``)
+			get(m, "GET", path)
+			m.wait()
+			if w := get(m, "GET", path); w.Code != 200 || w.Body.String() != `{"v":"old"}` {
+				t.Fatalf("old copy: %d %q", w.Code, w.Body)
+			}
+		})
+	}
+}
+
+func TestMirrorWaiterLeaves(t *testing.T) {
+	const path = "/api/gh/phew-blue/scan"
+	m, u, _ := newTestMirror(t, "")
+	hold := make(chan struct{})
+	u.setHold(hold)
+	ctx, cancel := context.WithCancel(context.Background())
+	returned := make(chan struct{})
+	go func() { getCtx(ctx, m, "GET", path); close(returned) }()
+	<-u.entered
+	cancel()
+	<-returned // returns while the upstream is still held
+	close(hold)
+	m.wait()
+	w := get(m, "GET", path)
+	if w.Header().Get("X-Cache-Status") != "HIT" || u.count() != 1 || w.Body.String() != `{"v":"old"}` {
+		t.Fatalf("shared fetch did not fill the cache: %q calls=%d", w.Header().Get("X-Cache-Status"), u.count())
+	}
+}
+
+func TestMirrorRejectionsHaveSecurityHeaders(t *testing.T) {
+	m, _, _ := newTestMirror(t, "")
+	for _, w := range []*httptest.ResponseRecorder{
+		get(m, "GET", "/api/gh/other/scan"),
+		get(m, "POST", "/api/gh/phew-blue/scan"),
+	} {
+		h := w.Header()
+		if h.Get("X-Content-Type-Options") != "nosniff" || h.Get("X-Frame-Options") != "DENY" ||
+			h.Get("Referrer-Policy") != "strict-origin-when-cross-origin" ||
+			h.Get("Cache-Control") != "no-store" {
+			t.Errorf("%d: headers %v", w.Code, h)
+		}
 	}
 }

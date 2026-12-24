@@ -4,6 +4,7 @@ import (
 	"container/list"
 	"context"
 	"io"
+	"log"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -30,6 +31,7 @@ type Mirror struct {
 	Base   string // GitHub API root, no trailing slash
 	Client *http.Client
 	Now    func() time.Time
+	Logf   func(format string, args ...any) // one line per failed fetch; log.Printf if nil
 
 	token string
 
@@ -117,7 +119,10 @@ func (m *Mirror) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	status, body, cache := m.lookup(path)
+	status, body, cache, ok := m.lookup(r.Context(), path)
+	if !ok {
+		return // the visitor left; the fetch carries on and fills the cache
+	}
 	h.Set("X-Cache-Status", cache)
 	if status == http.StatusOK {
 		h.Set("Cache-Control", "public, max-age=600")
@@ -134,8 +139,9 @@ func (m *Mirror) write(w http.ResponseWriter, r *http.Request, status int, body 
 }
 
 // lookup returns what to answer for an upstream path, and the
-// X-Cache-Status to say it with.
-func (m *Mirror) lookup(path string) (int, []byte, string) {
+// X-Cache-Status to say it with. ok is false if ctx ended while waiting for
+// a fetch; the fetch carries on regardless.
+func (m *Mirror) lookup(ctx context.Context, path string) (status int, body []byte, cache string, ok bool) {
 	now := m.Now()
 
 	m.mu.Lock()
@@ -145,39 +151,80 @@ func (m *Mirror) lookup(path string) (int, []byte, string) {
 		e.elem = m.lru.PushFront(e)
 		m.entries[path] = e
 		for m.lru.Len() > mirrorMaxEntries {
-			old := m.lru.Remove(m.lru.Back()).(*mirrorEntry)
-			delete(m.entries, old.key)
+			m.evict(e, now)
 		}
 	} else {
 		m.lru.MoveToFront(e.elem)
 	}
-	haveGood := e.good != nil && now.Before(e.goodExpires.Add(mirrorStaleFor))
+	haveGood := e.usable(now)
 
 	if e.status != 0 && now.Before(e.expires) {
 		defer m.mu.Unlock()
 		if e.status == http.StatusOK {
-			return e.status, e.body, "HIT"
+			return e.status, e.body, "HIT", true
 		}
 		if haveGood {
-			return http.StatusOK, e.good, "STALE"
+			return http.StatusOK, e.good, "STALE", true
 		}
-		return e.status, e.body, "HIT"
+		return e.status, e.body, "HIT", true
 	}
 
 	if haveGood {
 		// Expired, but an old body can answer now while one fetch refreshes it.
 		m.startFetch(e)
 		defer m.mu.Unlock()
-		return http.StatusOK, e.good, "STALE"
+		return http.StatusOK, e.good, "STALE", true
 	}
 
-	// Nothing usable: wait for the (single) fetch.
+	// Nothing usable: wait for the (single) fetch, unless the visitor leaves.
 	done := m.startFetch(e)
 	m.mu.Unlock()
-	<-done
+	select {
+	case <-done:
+	case <-ctx.Done():
+		return 0, nil, "", false
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return e.status, e.body, "MISS"
+	return e.status, e.body, "MISS", true
+}
+
+// usable reports whether the entry holds an old 200 that may still stand in
+// for a failed refresh.
+func (e *mirrorEntry) usable(now time.Time) bool {
+	return e.good != nil && now.Before(e.goodExpires.Add(mirrorStaleFor))
+}
+
+// evict drops one entry other than keep, called with m.mu held. An entry with
+// no usable old copy goes first, then the least recently used overall; one
+// with a fetch running goes only if nothing else can.
+func (m *Mirror) evict(keep *mirrorEntry, now time.Time) {
+	var victim *mirrorEntry
+	rank := 4
+	for el := m.lru.Back(); el != nil; el = el.Prev() {
+		c := el.Value.(*mirrorEntry)
+		if c == keep {
+			continue
+		}
+		r := 0
+		if c.usable(now) {
+			r = 1
+		}
+		if c.done != nil {
+			r += 2
+		}
+		if r < rank { // strict: the least recently used wins a tie
+			victim, rank = c, r
+			if r == 0 {
+				break
+			}
+		}
+	}
+	if victim == nil {
+		victim = keep
+	}
+	m.lru.Remove(victim.elem)
+	delete(m.entries, victim.key)
 }
 
 // startFetch begins a fetch unless one is running, and returns the channel
@@ -196,17 +243,32 @@ func (m *Mirror) fetch(e *mirrorEntry) {
 	defer m.bg.Done()
 	ctx, cancel := context.WithTimeout(context.Background(), mirrorFetchBudget)
 	defer cancel()
-	status, body := m.upstream(ctx, e.path)
+	res := m.upstream(ctx, e.path)
+
+	// A 404 is a normal answer for a repo that is gone, so it is not logged.
+	if res.status != http.StatusOK && res.status != http.StatusNotFound {
+		logf := m.Logf
+		if logf == nil {
+			logf = log.Printf
+		}
+		logf("ghmirror: fetch %s failed: %s", e.path, res.reason)
+	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.Now()
-	e.status, e.body = status, body
-	if status == http.StatusOK {
+	e.status, e.body = res.status, res.body
+	switch {
+	case res.status == http.StatusOK:
 		e.expires = now.Add(mirrorTTL)
-		e.good, e.goodExpires = body, e.expires
-	} else {
+		e.good, e.goodExpires = res.body, e.expires
+	case res.keepOld:
 		e.expires = now.Add(mirrorErrTTL)
+	default:
+		// GitHub answered that the thing is not there (or not for us); an
+		// old copy would be a lie.
+		e.expires = now.Add(mirrorErrTTL)
+		e.good = nil
 	}
 	close(e.done)
 	e.done = nil
@@ -214,35 +276,59 @@ func (m *Mirror) fetch(e *mirrorEntry) {
 
 var badGateway = []byte(`{"message":"bad gateway"}`)
 
-// upstream asks GitHub. Everything that is not a usable 200 comes back as
-// an error status, with GitHub's own status and body where it gave a 4xx or
-// 5xx, and a 502 otherwise.
-func (m *Mirror) upstream(ctx context.Context, path string) (int, []byte) {
+type upstreamResult struct {
+	status  int
+	body    []byte
+	keepOld bool   // failure of GitHub or the path to it, so an old 200 still stands
+	reason  string // for the log; never contains request headers
+}
+
+func gatewayFailure(reason string) upstreamResult {
+	return upstreamResult{http.StatusBadGateway, badGateway, true, reason}
+}
+
+// upstream asks GitHub. Anything that is not a 200 comes back as an error:
+// GitHub's own status and body for a 4xx or 5xx, and a 502 for a network
+// error, an oversized or truncated body, or a redirect. An old copy stands
+// over everything except a 4xx other than 403 and 429.
+func (m *Mirror) upstream(ctx context.Context, path string) upstreamResult {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, m.Base+path+"?per_page=5", nil)
 	if err != nil {
-		return http.StatusBadGateway, badGateway
+		return gatewayFailure(err.Error())
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "phew.blue-website")
 	if m.token != "" {
 		req.Header.Set("Authorization", "Bearer "+m.token)
 	}
-	resp, err := m.Client.Do(req)
+	// Never follow a redirect, whatever client the caller supplied: GitHub
+	// does not redirect these endpoints, and following one would carry the
+	// token to wherever it points. A 3xx is treated as a failed upstream.
+	client := *m.Client
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
 	if err != nil {
-		return http.StatusBadGateway, badGateway
+		return gatewayFailure(err.Error())
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, mirrorMaxBody+1))
-	if err != nil || len(body) > mirrorMaxBody {
-		return http.StatusBadGateway, badGateway
+	if err != nil {
+		return gatewayFailure("reading body: " + err.Error())
 	}
+	if len(body) > mirrorMaxBody {
+		return gatewayFailure("body over " + strconv.Itoa(mirrorMaxBody) + " bytes")
+	}
+	code := resp.StatusCode
+	reason := "status " + strconv.Itoa(code)
 	switch {
-	case resp.StatusCode == http.StatusOK:
-		return http.StatusOK, body
-	case resp.StatusCode >= 400 && resp.StatusCode < 600:
-		return resp.StatusCode, body
+	case code == http.StatusOK:
+		return upstreamResult{http.StatusOK, body, false, ""}
+	case code == http.StatusForbidden || code == http.StatusTooManyRequests || (code >= 500 && code < 600):
+		return upstreamResult{code, body, true, reason}
+	case code >= 400 && code < 500:
+		return upstreamResult{code, body, false, reason}
 	}
-	return http.StatusBadGateway, badGateway
+	return gatewayFailure(reason)
 }
 
 // wait blocks until background fetches finish. For tests.
