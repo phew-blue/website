@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import type { Server } from "node:http"
 import type { AddressInfo } from "node:net"
 import os from "node:os"
@@ -8,7 +8,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { api } from "@/lib/media/api"
 import { check, defaults, soundSpec, toRequest } from "@/lib/media/details"
 import type { Kind, Options } from "@/lib/media/types"
-import { createStandIn } from "../../scripts/media-stand-in.mjs"
+import { addressOf, createStandIn } from "../../scripts/media-stand-in.mjs"
+import * as fixture from "./options"
 
 /*
  * What the service answers, written out here rather than taken from types.ts:
@@ -55,10 +56,10 @@ afterAll(() => rmSync(out, { recursive: true }))
 
 let server: Server
 let base: string
-const start = async (options = {}) => {
+const start = async (options = {}, host = "127.0.0.1") => {
   server = createStandIn({ now: () => time, wait: async (ms: number) => { waited.push(ms) }, out, ...options })
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
-  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  await new Promise<void>((resolve) => server.listen(0, host, resolve))
+  base = addressOf(host, (server.address() as AddressInfo).port)
 }
 const stop = () => new Promise((resolve) => {
   server.close(resolve)
@@ -170,6 +171,20 @@ describe("reading", () => {
       label: text,
       output: { size: text, rate: text, codec: text, wrap: text, channels: text, layout: text, bits: text, level: text },
     })
+  })
+
+  it("has every size, rate and codec there is", async () => {
+    const got: Options = await (await v1("/options")).json()
+    const want = fixture.options
+    const facts = (o: Options) => ({
+      sizes: o.sizes.map((s) => s.id),
+      rates: o.rates.map(({ label, ...rate }) => rate),
+      // In order: the first that fits is the one picked.
+      codecs: o.codecs.map(({ label, wraps, ...codec }) => ({ ...codec, wraps: wraps.toSorted() })),
+      allowed: Object.entries(o.allowed).flatMap(([size, rates]) =>
+        Object.entries(rates).map(([rate, codecs]) => `${size} ${rate}: ${codecs.toSorted()}`)).sort(),
+    })
+    expect(facts(got)).toEqual(facts(want))
   })
 
   it("lists the ready-made checks, which can be fetched and played", async () => {
@@ -487,8 +502,8 @@ describe("refusals", () => {
 
   it("needs the site's own Origin to change anything", async () => {
     const id = await make()
-    for (const origin of [undefined, "null", "https://example.com", base.replace("http:", "https:")]) {
-      const headers: Record<string, string> = origin ? { Origin: origin } : {}
+    for (const origin of [undefined, "", "null", "https://example.com", base.replace("http:", "https:")]) {
+      const headers: Record<string, string> = origin === undefined ? {} : { Origin: origin }
       await refusal(await remove(id, headers), 403, "forbidden")
       const reply = await fetch(`${base}/media/api/v1/jobs`, {
         method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(ident),
@@ -505,6 +520,13 @@ describe("refusals", () => {
     expect(await from("https://media.example.com")).toBe(200)
     expect(await from(base.replace("127.0.0.1", "localhost"))).toBe(200)
     expect(await from("https://example.com")).toBe(403)
+  })
+
+  it("knows its own address on IPv6", async () => {
+    await stop()
+    await start({}, "::1")
+    expect(base).toMatch(/^http:\/\/\[::1\]:\d+$/)
+    expect((await post("/estimate", ident)).status).toBe(200)
   })
 
   it("needs JSON, of at most 10 KB", async () => {
@@ -569,13 +591,14 @@ describe("files", () => {
         status: reply.status,
         range: reply.headers.get("content-range"),
         length: Number(reply.headers.get("content-length")),
-        body: Buffer.from(await reply.arrayBuffer()),
+        // As text, which is quicker to compare than bytes.
+        body: Buffer.from(await reply.arrayBuffer()).toString("base64"),
       }
     }
     const n = all.length
     const part = (from: number, to: number) =>
-      ({ status: 206, range: `bytes ${from}-${to}/${n}`, length: to - from + 1, body: all.subarray(from, to + 1) })
-    const full = { status: 200, range: null, length: n, body: all }
+      ({ status: 206, range: `bytes ${from}-${to}/${n}`, length: to - from + 1, body: all.toString("base64", from, to + 1) })
+    const full = { status: 200, range: null, length: n, body: all.toString("base64") }
 
     // Safari asks for the first two bytes before it plays anything.
     expect(await ask({ Range: "bytes=0-1" })).toEqual(part(0, 1))
@@ -589,20 +612,18 @@ describe("files", () => {
     expect(await ask({ Range: "bytes=5-", "If-Range": `W/${etag}` })).toEqual(full)
     for (const odd of ["bytes=0-1,4-5", "bytes=5-1", "bytes=-", "lines=0-1"]) expect(await ask({ Range: odd })).toEqual(full)
 
-    const none = { status: 416, range: `bytes */${n}`, length: 0, body: Buffer.alloc(0) }
+    const none = { status: 416, range: `bytes */${n}`, length: 0, body: "" }
     expect(await ask({ Range: `bytes=${n}-` })).toEqual(none)
     expect(await ask({ Range: "bytes=-0" })).toEqual(none)
 
-    expect(await ask({}, "HEAD")).toEqual({ ...full, body: Buffer.alloc(0) })
+    expect(await ask({}, "HEAD")).toEqual({ ...full, body: "" })
   })
 
-  it("has samples of the right kind, small enough to keep", async () => {
-    const samples = ["media-sample.mp4", "media-sample.wav"].map((f) => path.join(import.meta.dirname, "../../scripts", f))
-    expect(samples.reduce((sum, f) => sum + statSync(f).size, 0)).toBeLessThan(50_000)
-    const [video, sound] = samples.map((f) => readFileSync(f))
-    // The index comes before the picture, or a phone can't start playing early.
+  it("has a small sample that a phone can start playing early", () => {
+    const video = readFileSync(path.join(import.meta.dirname, "../../scripts/media-sample.mp4"))
+    expect(video.length).toBeLessThan(50_000)
+    // The index comes before the picture.
     expect(video.indexOf("moov")).toBeLessThan(video.indexOf("mdat"))
-    expect([sound.toString("latin1", 0, 4), sound.toString("latin1", 8, 12), sound.readUInt16LE(22)]).toEqual(["RIFF", "WAVE", 2])
   })
 })
 
@@ -617,6 +638,75 @@ describe("the sound", () => {
       expect(reply.headers.get("content-type")).toBe("audio/wav")
       expect(reply.headers.get("cache-control")).toBe("private, max-age=600")
     }
+  })
+
+  /** A WAV's length, and how loud it is from one second to another (0 to 1). */
+  const listen = async (what: object) => {
+    const wav = Buffer.from(await (await sound({ ...what, rate: "50i", level: "-18" })).arrayBuffer())
+    expect([wav.toString("latin1", 0, 4), wav.toString("latin1", 8, 16), wav.toString("latin1", 36, 40)]).toEqual(["RIFF", "WAVEfmt ", "data"])
+    expect(wav.readUInt32LE(4)).toBe(wav.length - 8)
+    expect(wav.readUInt32LE(40)).toBe(wav.length - 44)
+    expect([wav.readUInt16LE(20), wav.readUInt16LE(22), wav.readUInt16LE(34)]).toEqual([1, 2, 16])
+    const [rate, bytesPerSecond] = [wav.readUInt32LE(24), wav.readUInt32LE(28)]
+    expect(bytesPerSecond).toBe(rate * 4)
+    const samples = (from: number, to: number) =>
+      Array.from({ length: Math.round((to - from) * rate) }, (_, i) => wav.readInt16LE(44 + (Math.round(from * rate) + i) * 4) / 32768)
+    return {
+      seconds: (wav.length - 44) / bytesPerSecond,
+      loudest: (from: number, to: number) => samples(from, to).reduce((max, v) => Math.max(max, Math.abs(v)), 0),
+      /** Times it crosses zero upwards a second: the pitch. */
+      pitch: (from: number, to: number) => samples(from, to).filter((v, i, all) => i && v >= 0 && all[i - 1] < 0).length / (to - from),
+    }
+  }
+
+  it("is as long as an ident: 1.8 s a track, each its own tone, then 5 s", async () => {
+    const wav = await listen({ kind: "ident", name: "Red", tracks: 3 })
+    expect(wav.seconds).toBeCloseTo(3 * 1.8 + 5, 2)
+    const pitches = [0, 1, 2].map((track) => wav.pitch(track * 1.8 + 0.2, track * 1.8 + 1.2))
+    expect(new Set(pitches.map(Math.round)).size).toBe(3)
+    expect(wav.loudest(0, wav.seconds)).toBeLessThan(0.2)
+    expect(wav.loudest(6, 10)).toBeGreaterThan(0)
+    expect((await listen({ kind: "ident", name: "Red" })).seconds).toBeCloseTo(8 * 1.8 + 5, 2)
+  })
+
+  it("is as long as a clock, with its bars and its beep three seconds before the end", async () => {
+    const plain = await listen({ kind: "clock", seconds: 10 })
+    expect([plain.seconds, plain.loudest(0, 10)]).toEqual([10, 0])
+    const beep = await listen({ kind: "clock", seconds: 10, flash: true })
+    expect([beep.seconds, beep.loudest(0, 7), beep.loudest(8, 10)]).toEqual([10, 0, 0])
+    expect(beep.loudest(7, 7.05)).toBeGreaterThan(0)
+    const bars = await listen({ kind: "clock", seconds: 10, bars: true, flash: true })
+    expect(bars.seconds).toBe(30)
+    expect(bars.loudest(1, 19)).toBeGreaterThan(0)
+    expect(bars.loudest(20, 27)).toBe(0)
+    expect(bars.loudest(27, 27.05)).toBeGreaterThan(0)
+  })
+
+  it("takes four seconds for a name it hasn't said, and is quick after that", async () => {
+    await sound(spec)
+    expect(waited).toEqual([4000])
+    await sound(spec)
+    await sound({ ...spec, name: " Red ", tracks: 2 })
+    await sound({ kind: "clock", rate: "50i", level: "-18" })
+    await sound({ ...spec, tracks: 99, name: "Green" })
+    expect(waited).toEqual([4000])
+    await sound({ ...spec, name: "Blue" })
+    expect(waited).toEqual([4000, 4000])
+  })
+
+  it("keeps everyone who asks for a new name waiting, not only the first", async () => {
+    await stop()
+    let ready = () => {}
+    await start({ wait: () => new Promise<void>((resolve) => { ready = resolve }) })
+    const answered: string[] = []
+    const both = ["first", "second"].map((who) => sound(spec).then(() => answered.push(who)))
+    // Another answer, asked for after both, comes back while they still wait.
+    await v1("/me")
+    await v1("/me")
+    expect(answered).toEqual([])
+    ready()
+    await Promise.all(both)
+    expect(answered).toHaveLength(2)
   })
 
   it.each([
@@ -655,6 +745,18 @@ describe("the drawing page", () => {
     const etag = reply.headers.get("etag")!
     const again = await v1("/draw/", { "If-None-Match": etag })
     expect([again.status, await again.text()]).toEqual([304, ""])
+  })
+})
+
+describe("the address it prints", () => {
+  it.each([
+    ["127.0.0.1", "http://127.0.0.1:7781"],
+    ["0.0.0.0", "http://localhost:7781"],
+    ["::", "http://localhost:7781"],
+    ["::1", "http://[::1]:7781"],
+    ["media.example.com", "http://media.example.com:7781"],
+  ])("listening on %s: %s", (host, address) => {
+    expect(addressOf(host, 7781)).toBe(address)
   })
 })
 

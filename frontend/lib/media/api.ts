@@ -50,10 +50,22 @@ function has(reply: unknown, fields: Record<string, FieldType>): boolean {
   })
 }
 
+/** Aborts when one of them does: AbortSignal.any, for browsers without it too. */
+function eitherOf(...signals: AbortSignal[]): AbortSignal {
+  if (AbortSignal.any) return AbortSignal.any(signals)
+  const either = new AbortController()
+  for (const signal of signals) {
+    const stop = () => either.abort(signal.reason)
+    if (signal.aborted) stop()
+    else signal.addEventListener("abort", stop, { once: true })
+  }
+  return either.signal
+}
+
 async function send(path: string, init: RequestInit, signal?: AbortSignal): Promise<{ status: number; body: unknown }> {
-  // Older browsers lack timeout, or any. Then there is no limit, but the caller can still stop it.
+  // Older browsers lack timeout. Then there is no limit, but the caller can still stop it.
   const limit = AbortSignal.timeout?.(LIMIT)
-  const either = signal && limit ? (AbortSignal.any?.([signal, limit]) ?? signal) : (signal ?? limit)
+  const either = signal && limit ? eitherOf(signal, limit) : (signal ?? limit)
 
   let reply: Response
   let body: unknown

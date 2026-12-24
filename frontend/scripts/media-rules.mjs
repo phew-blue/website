@@ -15,6 +15,10 @@ const RATES = [
   { id: "25p", label: "25p", tb: 25, exact: true, fps: 25 },
   { id: "59.94p", label: "59.94p", tb: 30, exact: false, fps: 60000 / 1001 },
   { id: "59.94i", label: "59.94i (29.97 frames, interlaced)", tb: 30, exact: false, fps: 30000 / 1001 },
+  { id: "29.97p", label: "29.97p", tb: 30, exact: false, fps: 30000 / 1001 },
+  { id: "60p", label: "60p", tb: 30, exact: true, fps: 60 },
+  { id: "24p", label: "24p", tb: 24, exact: true, fps: 24 },
+  { id: "23.98p", label: "23.98p", tb: 24, exact: false, fps: 24000 / 1001 },
 ]
 
 /** With what the service keeps to itself: a short name, and Mb/s for 1080 at 25 frames (at any size and rate if fixed). */
@@ -22,17 +26,27 @@ const CODECS = [
   { id: "h264", label: "H.264 (small)", group: null, wraps: ["mp4"], quality: "standard", name: "H.264", mbps: 10 },
   { id: "proreslt", label: "ProRes 422 LT", group: null, wraps: ["mov"], maxChannels: 16, quality: "standard", name: "ProRes 422 LT", mbps: 85 },
   { id: "prores", label: "ProRes 422", group: null, wraps: ["mov"], maxChannels: 16, quality: "high", name: "ProRes 422", mbps: 122 },
+  { id: "proreshq", label: "ProRes 422 HQ", group: null, wraps: ["mov"], maxChannels: 16, quality: "high", name: "ProRes 422 HQ", mbps: 184 },
   { id: "dnxhd36", label: "DNxHD 36 (offline, small)", group: "DNxHD", wraps: ["mxf", "mov"], maxChannels: 16, quality: "low", name: "DNxHD 36", mbps: 36 },
   { id: "dnxhd", label: "DNxHD 120 / 145", group: "DNxHD", wraps: ["mxf", "mov"], maxChannels: 16, quality: "standard", name: "DNxHD", mbps: 120 },
   { id: "dnxhdhq", label: "DNxHD 185 / 220", group: "DNxHD", wraps: ["mxf", "mov"], maxChannels: 16, quality: "high", name: "DNxHD HQ", mbps: 185 },
+  { id: "dnxhdx", label: "DNxHD 185x / 220x (10-bit)", group: "DNxHD", wraps: ["mxf", "mov"], maxChannels: 16, quality: "high", name: "DNxHD HQX", mbps: 185 },
+  { id: "dnxhrlb", label: "DNxHR LB (low bandwidth)", group: "DNxHR", wraps: ["mov", "mxf"], maxChannels: 16, quality: "low", name: "DNxHR LB", mbps: 36 },
   { id: "dnxhrsq", label: "DNxHR SQ (standard)", group: "DNxHR", wraps: ["mov", "mxf"], maxChannels: 16, quality: "standard", name: "DNxHR SQ", mbps: 120 },
   { id: "dnxhr", label: "DNxHR HQ (high)", group: "DNxHR", wraps: ["mov", "mxf"], maxChannels: 16, quality: "high", name: "DNxHR HQ", mbps: 185 },
+  { id: "dnxhrhqx", label: "DNxHR HQX (10-bit)", group: "DNxHR", wraps: ["mov", "mxf"], maxChannels: 16, quality: "high", name: "DNxHR HQX", mbps: 185 },
+  { id: "dnxhr444", label: "DNxHR 444 (10-bit, largest)", group: "DNxHR", wraps: ["mov", "mxf"], maxChannels: 16, quality: "high", name: "DNxHR 444", mbps: 370 },
   { id: "xdcam", label: "XDCAM HD422, 50 Mb/s", group: null, wraps: ["mxf", "mov"], maxChannels: 8, quality: "high", name: "XDCAM HD422", mbps: 50, fixed: true },
+  { id: "avci", label: "AVC-Intra 100", group: null, wraps: ["mxf"], maxChannels: 16, quality: "high", name: "AVC-Intra 100", mbps: 111, fixed: true },
 ]
 
-const PROGRESSIVE = ["h264", "proreslt", "prores", "dnxhd36", "dnxhd", "dnxhdhq", "dnxhrsq", "dnxhr"]
-const INTERLACED = ["proreslt", "prores", "dnxhd", "dnxhdhq", "xdcam"]
-const NOT_1080 = ["h264", "proreslt", "prores", "dnxhrsq", "dnxhr"]
+const PRORES = ["proreslt", "prores", "proreshq"]
+const DNXHD = ["dnxhd", "dnxhdhq", "dnxhdx"]
+/** What comes in every size, at every rate that isn't interlaced. */
+const ANY = ["h264", ...PRORES, "dnxhrlb", "dnxhrsq", "dnxhr", "dnxhrhqx", "dnxhr444"]
+const HD = [...ANY, "dnxhd36", ...DNXHD]
+const INTERLACED = [...PRORES, ...DNXHD, "xdcam", "avci"]
+const HD_720 = [...ANY, ...DNXHD, "xdcam", "avci"]
 
 /** The answer to GET /options. */
 export const options = {
@@ -45,9 +59,19 @@ export const options = {
   rates: RATES.map(({ fps, ...rate }) => rate),
   codecs: CODECS.map(({ name, mbps, fixed, ...codec }) => codec),
   allowed: {
-    "1080": { "50p": PROGRESSIVE, "50i": INTERLACED, "25p": [...PROGRESSIVE, "xdcam"], "59.94p": PROGRESSIVE, "59.94i": INTERLACED },
-    "720": { "50p": [...NOT_1080, "dnxhd", "dnxhdhq", "xdcam"], "25p": NOT_1080, "59.94p": [...NOT_1080, "dnxhd", "dnxhdhq", "xdcam"] },
-    "2160": { "50p": NOT_1080, "25p": NOT_1080, "59.94p": NOT_1080 },
+    "1080": {
+      "50p": HD,
+      "50i": INTERLACED,
+      "25p": [...HD, "xdcam", "avci"],
+      "59.94p": HD,
+      "59.94i": INTERLACED,
+      "29.97p": [...HD, "xdcam", "avci"].filter((id) => id !== "dnxhdx"),
+      "60p": ANY,
+      "24p": HD,
+      "23.98p": HD,
+    },
+    "720": { "50p": HD_720, "25p": ANY, "59.94p": HD_720, "29.97p": ANY, "60p": ANY, "24p": ANY, "23.98p": ANY },
+    "2160": { "50p": ANY, "25p": ANY, "59.94p": ANY, "29.97p": ANY, "60p": ANY, "24p": ANY, "23.98p": ANY },
   },
   presets: [
     {
@@ -221,19 +245,28 @@ export function checkSound(spec) {
 
 export const tracksOf = (details) => details.tracks ?? 8
 
+/* How long things last, in seconds. */
+/** An ident says each of its tracks in turn, then holds a tone. */
+export const TRACK = 1.8
+export const TONE = 5
+export const BARS = 20
+/** The beep comes this long before a clock ends. */
+export const BEEP = 3
+/** A countdown stays on 0:00. */
+const HOLD = 10
+
 function channelsOf({ kind, details, output }) {
   if (output.wrap === "mp4") return 2
   if (output.channels !== "auto") return Number(output.channels)
   return { ident: tracksOf(details), clock: 4, countdown: 2 }[kind]
 }
 
-/** How long a countdown stays on 0:00. */
-const HOLD = 10
+export const clockSeconds = (details) => details.seconds ?? 30
 
 /** The length of the video in seconds. */
 export function lengthOf({ kind, details }) {
-  if (kind === "ident") return 2 + tracksOf(details)
-  return kind === "clock" ? (details.seconds ?? 30) : details.seconds + HOLD
+  if (kind === "ident") return tracksOf(details) * TRACK + TONE
+  return kind === "clock" ? clockSeconds(details) + (details.bars ? BARS : 0) : details.seconds + HOLD
 }
 
 export const fpsOf = ({ output }) => RATES.find((r) => r.id === output.rate).fps

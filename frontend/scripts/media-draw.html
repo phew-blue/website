@@ -20,7 +20,7 @@
 </style>
 <canvas width="1920" height="1080"></canvas>
 <script type="module">
-  import { check, clockText, fpsOf, lengthOf, tracksOf } from "./media-rules.mjs"
+  import { BARS, BEEP, check, clockSeconds, clockText, fpsOf, lengthOf, TONE, TRACK, tracksOf } from "./media-rules.mjs"
 
   const g = document.querySelector("canvas").getContext("2d")
   const [W, H] = [1920, 1080]
@@ -67,7 +67,7 @@
   }
 
   const DRAW = {
-    ident({ name = "", tracks, colour, logoSize, logoPos = "right" }, part) {
+    ident({ name = "", tracks, colour, logoSize, logoPos = "right" }, at, length) {
       start()
       g.fillStyle = colour ?? ACCENT
       g.fillRect(0, 120, W, 24)
@@ -75,8 +75,9 @@
       // One box a track, lit while it is heard.
       const count = tracksOf({ tracks })
       const step = (W - 160) / count
+      const each = Math.max(0, length - TONE) / count || TRACK
       for (let i = 0; i < count; i++) {
-        const lit = i === Math.floor(part * count)
+        const lit = i === Math.floor(at / each)
         g.fillStyle = lit ? (colour ?? ACCENT) : DIM
         g.fillRect(80 + i * step + 6, 680, step - 12, 120)
         write(String(i + 1), 80 + (i + 0.5) * step, 740, 56)
@@ -84,16 +85,24 @@
       logo(logoSize, { left: 140, middle: W / 2, right: W - 140 }[logoPos])
     },
 
-    clock({ seconds = 30, logoSize, logoPos = "below", ...texts }, part, at) {
+    clock({ logoSize, logoPos = "below", bars, flash, seconds, ...texts }, at) {
       start()
-      face(520, 560, 340, 1 - part)
-      write(clockText(Math.max(0, seconds - Math.floor(at))), 520, 560, 160)
+      if (bars && at < BARS) return write("Bars and tone", W / 2, 540, 160)
+      const total = clockSeconds({ seconds })
+      const left = total - (bars ? at - BARS : at)
+      if (flash && left <= BEEP && left > BEEP - 0.1) {
+        g.fillStyle = LIGHT
+        g.fillRect(0, 120, W, H - 120)
+        return
+      }
+      face(520, 560, 340, left / total)
+      write(clockText(Math.max(0, Math.ceil(left))), 520, 560, 160)
       const lines = ["id", "title", "episode", "version", "part"].map((key) => texts[key]?.trim()).filter(Boolean)
       lines.forEach((line, i) => write(line, 1400, 560 + (i - (lines.length - 1) / 2) * 100, 64, { width: 900 }))
       logo(logoSize, 1400, logoPos === "above" ? 200 : 960)
     },
 
-    countdown(details, _, at) {
+    countdown(details, at) {
       clip.countdown({ ...details, remaining: details.seconds - Math.floor(at), total: details.seconds })
     },
   }
@@ -117,7 +126,7 @@
       const { kind, details, fps, frames } = drawn
       const n = Math.min(Math.max(0, Math.floor(frame)), frames - 1)
       // Half a frame on, so that a second changes on the frame nearest to it.
-      DRAW[kind](details, n / frames, (n + 0.5) / fps)
+      DRAW[kind](details, (n + 0.5) / fps, frames / fps)
     },
 
     countdown({ remaining, title = "", until = "", logoSize, look = "numbers", total }) {

@@ -1,8 +1,9 @@
 /*
  * A stand-in for the video service behind /media, to build and try the pages
  * without it. It serves the built pages and the service's API on one port, and
- * keeps its videos in memory. Every video, preview and sound it gives is the
- * same small sample, whatever was asked for. None of this is in the site.
+ * keeps its videos in memory. Every video and preview it gives is the same
+ * small sample, whatever was asked for. A sound is tones, of the right length.
+ * None of this is in the site.
  *
  *   pnpm build && pnpm run media [--port 7781] [--host 0.0.0.0] [--origin https://...]
  *
@@ -17,31 +18,30 @@
  *   nospace     there is no room for another video
  * ?standin=restart happens once: whatever wasn't finished has failed.
  *
- * The samples were made with ffmpeg:
+ * The sample was made with ffmpeg:
  *   ffmpeg -f lavfi -i color=c=0x20262e:s=960x540:r=25:d=2 -f lavfi -i color=c=0x7fb0c8:s=96x96:r=25:d=2 \
  *     -f lavfi -i sine=f=440:r=44100:d=2 \
  *     -filter_complex "[0][1]overlay=x=(W-w)*t/2:y=(H-h)/2:shortest=1,format=yuv420p[v]" -map "[v]" -map 2:a \
  *     -af volume=0.3 -ac 2 -c:v libx264 -profile:v main -crf 32 -preset veryslow -c:a aac -b:a 32k \
  *     -movflags +faststart -fflags +bitexact -flags:v +bitexact -flags:a +bitexact media-sample.mp4
- *   ffmpeg -f lavfi -i sine=f=440:r=8000:d=1 -af volume=0.3 -ac 2 -c:a pcm_s16le \
- *     -fflags +bitexact -flags:a +bitexact media-sample.wav
  */
 import { createHash, randomBytes } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
 import { createServer } from "node:http"
+import { isIPv6 } from "node:net"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { parseArgs } from "node:util"
 
-import { bytesOf, check, checkSound, clockText, codecName, lengthOf, options, tracksOf } from "./media-rules.mjs"
+import {
+  BARS, BEEP, bytesOf, check, checkSound, clockSeconds, clockText, codecName, lengthOf, options, TRACK, tracksOf,
+} from "./media-rules.mjs"
 
 const API = "/media/api/v1"
 const BODY_LIMIT = 10_000
 const PRIVATE = "private, no-store"
 
-const sample = (name) => readFileSync(path.join(import.meta.dirname, name))
-const VIDEO = sample("media-sample.mp4")
-const SOUND = sample("media-sample.wav")
+const VIDEO = readFileSync(path.join(import.meta.dirname, "media-sample.mp4"))
 
 /* Answers */
 
@@ -255,7 +255,7 @@ function summaryOf(request) {
   const { kind, details, output } = request
   const about = {
     ident: () => (tracksOf(details) === 1 ? "1 track" : `${tracksOf(details)} tracks`),
-    clock: () => `${lengthOf(request)} seconds`,
+    clock: () => `${clockSeconds(details)} seconds`,
     countdown: () => {
       const look = options.looks.find((l) => l.id === (details.look ?? "numbers")).label.toLowerCase()
       return `${look}, ${details.until ? `to ${details.until}` : clockText(details.seconds)}`
@@ -303,13 +303,62 @@ const sendVideo = (req, res, name) =>
   })
 const sendPreview = (req, res) => sendFile(req, res, VIDEO, { "Content-Type": "video/mp4" })
 
+/* The sounds */
+
+const SAMPLES = 8000 // a second
+
+/** What to hear of an ident or a clock, as tones: from, to (in seconds) and pitch. */
+function tonesOf({ kind, ...details }) {
+  const end = lengthOf({ kind, details })
+  if (kind === "ident") {
+    const spoken = tracksOf(details) * TRACK
+    // A gap after each, so they can be told apart.
+    const tracks = Array.from({ length: tracksOf(details) }, (_, i) => [i * TRACK, (i + 0.8) * TRACK, 300 + i * 40])
+    return [...tracks, [spoken, end, 1000]]
+  }
+  return [...(details.bars ? [[0, BARS, 1000]] : []), ...(details.flash ? [[end - BEEP, end - BEEP + 0.1, 1000]] : [])]
+}
+
+/** A quiet stereo WAV of 16 bits. */
+function soundOf(spec) {
+  const { kind, ...details } = spec
+  const size = Math.round(lengthOf({ kind, details }) * SAMPLES) * 4
+  const wav = Buffer.alloc(44 + size)
+  wav.write("RIFF", 0)
+  wav.writeUInt32LE(36 + size, 4)
+  wav.write("WAVEfmt ", 8)
+  wav.writeUInt32LE(16, 16) // the size of what describes the sound
+  wav.writeUInt16LE(1, 20) // plain samples
+  wav.writeUInt16LE(2, 22)
+  wav.writeUInt32LE(SAMPLES, 24)
+  wav.writeUInt32LE(SAMPLES * 4, 28)
+  wav.writeUInt16LE(4, 32)
+  wav.writeUInt16LE(16, 34)
+  wav.write("data", 36)
+  wav.writeUInt32LE(size, 40)
+  for (const [from, to, pitch] of tonesOf(spec)) {
+    for (let i = Math.round(from * SAMPLES); i < Math.round(to * SAMPLES); i++) {
+      const value = Math.round(3000 * Math.sin((2 * Math.PI * pitch * i) / SAMPLES))
+      wav.writeInt16LE(value, 44 + i * 4)
+      wav.writeInt16LE(value, 46 + i * 4)
+    }
+  }
+  return wav
+}
+
 /* The API */
 
 /** Whether a request that changes something comes from this server's own pages. */
 function isOwn(req, origin) {
   const { localAddress, localPort } = req.socket
-  const here = [localAddress.replace(/^::ffff:/, ""), "localhost"].map((host) => `http://${host}:${localPort}`)
-  return [...here, origin].includes(req.headers.origin)
+  const here = [localAddress.replace(/^::ffff:/, ""), "localhost"].map((host) => addressOf(host, localPort))
+  return Boolean(req.headers.origin) && [...here, origin].includes(req.headers.origin)
+}
+
+/** Where to find a server listening on this host. One that listens everywhere is found at localhost. */
+export function addressOf(host, port) {
+  if (["0.0.0.0", "::"].includes(host)) return `http://localhost:${port}`
+  return `http://${isIPv6(host) ? `[${host}]` : host}:${port}`
 }
 
 async function readJSON(req) {
@@ -345,12 +394,14 @@ async function readRequest(req) {
   return request
 }
 
-function sound(req, res, query) {
+async function sound(req, res, query, nameReady) {
   const spec = query.get("spec") ?? ""
   if (!/^[\w-]+$/.test(spec)) throw invalid({ field: "spec", message: "Say which sound, as base64url." })
-  const wrong = checkSound(parseJSON(Buffer.from(spec, "base64url")))
+  const wanted = parseJSON(Buffer.from(spec, "base64url"))
+  const wrong = checkSound(wanted)
   if (wrong) throw invalid(wrong)
-  sendFile(req, res, SOUND, { "Content-Type": "audio/wav", "Cache-Control": "private, max-age=600" })
+  if (wanted.kind === "ident") await nameReady(wanted.name.trim())
+  sendFile(req, res, soundOf(wanted), { "Content-Type": "audio/wav", "Cache-Control": "private, max-age=600" })
 }
 
 /** The drawing page and its script, asked for again each time but sent only when changed. */
@@ -367,7 +418,7 @@ function draw(req, res, name, type) {
   send(res, 200, { ...headers, "Content-Type": `${type}; charset=utf-8` }, data)
 }
 
-async function answer(req, res, { route, query, jobs, full, origin }) {
+async function answer(req, res, { route, query, jobs, full, origin, nameReady }) {
   const changes = req.method === "POST" || req.method === "DELETE"
   if (changes && !isOwn(req, origin)) throw new Refusal(403, "forbidden", "That didn't come from this site.")
   const fits = (bytes) => !full && jobs.fits(bytes)
@@ -380,7 +431,7 @@ async function answer(req, res, { route, query, jobs, full, origin }) {
     case "GET /options":
       return sendJSON(res, 200, options)
     case "GET /sound":
-      return sound(req, res, query)
+      return sound(req, res, query, nameReady)
     case "POST /estimate": {
       const request = await readRequest(req)
       const bytes = bytesOf(request)
@@ -518,7 +569,13 @@ export function createStandIn({
   origin = "",
 } = {}) {
   const jobs = new Jobs(now)
-  const context = { jobs, origin: origin && new URL(origin).origin }
+  /** The names said so far. A new one takes a while, for everyone who asks for it in the meantime too. */
+  const names = new Map()
+  const nameReady = (name) => {
+    if (!names.has(name)) names.set(name, wait(4 * SECOND))
+    return names.get(name)
+  }
+  const context = { jobs, nameReady, origin: origin && new URL(origin).origin }
 
   async function handle(req, res) {
     const [, raw, search] = /^([^?]*)(.*)$/s.exec(req.url)
@@ -581,7 +638,7 @@ function main() {
   }
   const server = createStandIn({ origin: values.origin })
   server.listen(Number(values.port), values.host, () => {
-    console.log(`stand-in: http://${values.host}:${server.address().port}/media/idents/`)
+    console.log(`stand-in: ${values.origin ?? addressOf(values.host, server.address().port)}/media/idents/`)
   })
 }
 

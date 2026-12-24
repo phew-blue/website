@@ -151,12 +151,30 @@ describe("an estimate no longer wanted", () => {
     expect(await failure(cut(stop.signal))).toMatchObject({ name: "AbortError" })
   })
 
-  it("still stops in a browser that can't join two signals", async () => {
-    vi.stubGlobal("AbortSignal", { timeout: AbortSignal.timeout.bind(AbortSignal) })
-    const stop = new AbortController()
-    fetched.mockResolvedValue(json(200, estimate))
-    await cut(stop.signal)
-    expect(fetched.mock.calls[0][1]!.signal).toBe(stop.signal)
+  describe("in a browser that can't join two signals", () => {
+    const limit = new AbortController()
+    beforeEach(() => {
+      vi.stubGlobal("AbortSignal", { timeout: () => limit.signal })
+      fetched.mockImplementation((_, init) => new Promise((_, reject) => {
+        const { signal } = init!
+        if (signal!.aborted) reject(signal!.reason)
+        signal!.addEventListener("abort", () => reject(signal!.reason))
+      }))
+    })
+
+    it("still stops", async () => {
+      const stop = new AbortController()
+      const failed = failure(cut(stop.signal))
+      stop.abort()
+      expect(await failed).toMatchObject({ name: "AbortError" })
+      expect(await failure(cut(stop.signal))).toMatchObject({ name: "AbortError" })
+    })
+
+    it("still has the limit", async () => {
+      const failed = failure(cut(new AbortController().signal))
+      limit.abort(new DOMException("too long", "TimeoutError"))
+      expect(await failed).toMatchObject({ kind: "down" })
+    })
   })
 })
 
