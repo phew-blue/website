@@ -43,7 +43,7 @@ jobs:
 
           echo "Tagged and pushed $VERSION"
 
-      # A release bumps VERSION and package.json on main only. Left there, the
+      # A release bumps VERSION and frontend/package.json on main only. Left there, the
       # next release branch is cut from a stale version and conflicts with main
       # on exactly those files — which is what happened cutting v0.3.0.
       #

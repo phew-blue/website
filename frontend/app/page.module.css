@@ -1,0 +1,2 @@
+.home { display: grid; align-content: start; gap: 2.5rem; }
+.heroDesc { margin-top: 0.5rem; font-size: 1.125rem; line-height: 1.625rem; color: var(--text-muted); max-width: 44rem; }

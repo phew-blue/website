@@ -1,0 +1,6 @@
+.cards { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
+.card { display: flex; flex-direction: column; color: var(--text); transition: border-color 0.15s; }
+.card:hover { border-color: var(--accent); text-decoration: none; }
+.shot { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-bottom: 1px solid var(--border); }
+.body { display: flex; flex: 1; align-items: flex-start; gap: 0.75rem; padding: 1rem; }
+.foot { display: flex; align-items: center; justify-content: space-between; padding: 0 1rem 1rem; }
