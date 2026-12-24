@@ -3,7 +3,7 @@ repo: "phew-blue/xeebra-ctrl"
 featured: false
 displayName: "xeebra-ctrl"
 icon: "../../assets/software/icons/xeebra-ctrl.svg"
-summary: "One place to monitor and configure XEEBRA units."
+summary: "One place to monitor and configure your XEEBRA machines."
 tags: ["TypeScript", "Go", "Broadcast"]
 downloadAsset: "setup"
 screenshots:
