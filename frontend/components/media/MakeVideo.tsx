@@ -2,12 +2,12 @@
 
 import { useEffect, useId, useRef, useState } from "react"
 
-import { api, ApiError, isRefusal } from "@/lib/media/api"
+import { api, isRefusal } from "@/lib/media/api"
 import type { Estimate, JobRequest } from "@/lib/media/types"
 import { bytes, roughly } from "@/lib/media/when"
 import { Action, Wrong } from "./controls"
 import { goToProblem, type Problem } from "./field"
-import { DOWN, useMedia } from "./MediaShell"
+import { ownWords, useMedia } from "./MediaShell"
 import { useOnce } from "./useOnce"
 
 /** How long the form has to be left alone before its size is worked out. */
@@ -35,6 +35,17 @@ export function MakeVideo({ request, check, onProblem }: Props) {
   const once = useOnce()
   const about = useId()
 
+  // Deleting a video, here or anywhere, makes room.
+  const [deleted, setDeleted] = useState(0)
+  const before = useRef(jobs.list)
+  useEffect(() => {
+    const gone = before.current.some(b => !jobs.list.some(j => j.id === b.id))
+    before.current = jobs.list
+    if (!gone) return
+    setDeleted(n => n + 1)
+    setOutcome(now => now?.refusal ? undefined : now)
+  }, [jobs.list])
+
   useEffect(() => {
     if (signedOut || check()) return
     const stop = new AbortController()
@@ -53,7 +64,7 @@ export function MakeVideo({ request, check, onProblem }: Props) {
       stop.abort()
     }
     // key stands for the request, and for what check says of it.
-  }, [key, connection, signedOut, report])
+  }, [key, connection, deleted, signedOut, report])
 
   const make = () => once(async () => {
     const problem = check()
@@ -117,10 +128,4 @@ function Size({ bytes: size, seconds, warn, fits, startAt }: Estimate) {
     startAt && `Start the video at ${startAt}.`,
   ]
   return <span className={warn ? "text-warn" : undefined}>{words.filter(Boolean).join(" ")}</span>
-}
-
-/** What to say by the button. A lost login is said there already. */
-function ownWords(e: unknown): string | undefined {
-  if (!(e instanceof ApiError) || e.kind === "signed-out") return undefined
-  return e.kind === "down" ? DOWN : e.message
 }

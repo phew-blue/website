@@ -77,6 +77,7 @@ CI (`ci.yml` on pull requests and tags, `dev.yml` on `dev`) runs `go vet`, `pnpm
 - `pnpm run media [--port 7781] [--host 0.0.0.0] [--origin https://...]` serves the built pages with a stand-in for the service (`scripts/media-stand-in.mjs`): made-up videos, sounds and drawings, kept in memory. Add `?standin=signed-out`, `down`, `slow` or `nospace` to any address to see that state, `?standin=off` to end it, and `?standin=restart` to make unfinished videos fail. None of it is in the build.
 - Pages go inside `components/media/MediaShell.tsx`, which has the heading, the tabs and the connection to the service. It keeps its contents mounted when the login runs out or the service stops, so that nothing typed is lost.
 - A form page is built from `Preview`, `Field` around each control, `OutputSettings` and `MakeVideo`, as in `IdentForm.tsx`. `useRequest` holds the request and its one problem; `focusField` finds a field by its `data-field`, the name the service uses for it.
+- `JobList` goes below every form and takes no props: it shows the videos of every kind. `MediaShell` holds the list and asks for it, every second while a video is being made and not at all otherwise. Run whatever changes something through `useOnce`, or a double tap does it twice.
 - The public pages know nothing of it but `components/MediaLink.tsx`, the menu item. It makes a request only on a device that has used the section. The pages are `noindex` and not in the sitemap.
 - What is typed as a title never goes into an address or a log. Downloads are plain links.
 

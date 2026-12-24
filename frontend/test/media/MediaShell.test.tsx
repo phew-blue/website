@@ -7,7 +7,7 @@ import { MediaShell, useMedia } from "@/components/media/MediaShell"
 import { ApiError } from "@/lib/media/api"
 import type { Job } from "@/lib/media/types"
 import { options } from "./options"
-import { fakeService } from "./service"
+import { fakeService, refuses } from "./service"
 
 const DOWN = "The video service isn't answering."
 const SIGNED_OUT = "You've been signed out."
@@ -31,7 +31,7 @@ const open = () => render(<MediaShell current="sync"><Inside /></MediaShell>)
 const typed = () => screen.getByLabelText<HTMLInputElement>("Typed")
 const comeBack = (how: "focus" | "visible" = "focus") =>
   act(async () => { fireEvent(how === "focus" ? window : document, new Event(how === "focus" ? "focus" : "visibilitychange")) })
-const job = (id: string) => ({ id, title: id }) as Job
+const job = (id: string) => ({ id, title: id, state: "ready" }) as Job
 
 describe("the heading and tabs", () => {
   it("are in the HTML, before any script runs", () => {
@@ -317,6 +317,7 @@ describe("once loaded", () => {
 
   it("leaves a job on the list that couldn't be removed, and tells who asked", async () => {
     service.replies["GET /jobs"] = { jobs: [job("a")], cleared: [] }
+    service.replies["DELETE /jobs/a"] = refuses("Not now.", { code: "busy", status: 409 })
     open()
     await screen.findByLabelText("Typed")
     await expect(media.jobs.remove("a")).rejects.toMatchObject({ kind: "refused" })

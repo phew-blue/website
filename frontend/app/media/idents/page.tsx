@@ -1,4 +1,5 @@
 import { IdentForm } from "@/components/media/IdentForm"
+import { JobList } from "@/components/media/JobList"
 import { MediaShell } from "@/components/media/MediaShell"
 import { Navigation } from "@/components/Navigation"
 import { pageMeta } from "@/lib/seo"
@@ -11,7 +12,10 @@ export default function IdentsPage() {
       <Navigation current="/media" />
       <main id="main-content" className="main">
         <div className="page">
-          <MediaShell current="idents"><IdentForm /></MediaShell>
+          <MediaShell current="idents">
+            <IdentForm />
+            <JobList />
+          </MediaShell>
         </div>
       </main>
     </>

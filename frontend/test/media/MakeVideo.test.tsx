@@ -130,6 +130,39 @@ describe("the estimate", () => {
     expect(button().disabled).toBe(false)
   })
 
+  it("is asked for again after a video is deleted, here or elsewhere", async () => {
+    const other = { id: "a", title: "Old", state: "ready" }
+    service.replies["GET /jobs"] = { jobs: [other, { ...other, id: "b" }], cleared: [] }
+    service.replies["DELETE /jobs/a"] = () => new Response(null, { status: 204 })
+    service.replies["POST /estimate"] = estimate({ fits: false })
+    await open()
+    await wait(400)
+    await act(() => jobs.remove("a"))
+    // Until there is an answer, there still isn't room.
+    expect(button().disabled).toBe(true)
+    service.replies["POST /estimate"] = estimate()
+    await wait(400)
+    expect(screen.getByText(/^About 135 MB/)).toBeTruthy()
+    expect(button().disabled).toBe(false)
+
+    service.replies["GET /jobs"] = { jobs: [], cleared: [] }
+    act(() => jobs.refresh())
+    await settled()
+    await wait(400)
+    expect(service.sent("/estimate")).toHaveLength(3)
+  })
+
+  it("takes back that there was no room once a video is deleted", async () => {
+    service.replies["GET /jobs"] = { jobs: [{ id: "a", title: "Old", state: "ready" }], cleared: [] }
+    service.replies["DELETE /jobs/a"] = () => new Response(null, { status: 204 })
+    service.replies["POST /jobs"] = refuses("Delete some first.", { code: "no_space", status: 507 })
+    await open()
+    await make()
+    expect(screen.getByText("Delete some first.")).toBeTruthy()
+    await act(() => jobs.remove("a"))
+    expect(screen.queryByText("Delete some first.")).toBeNull()
+  })
+
   it("shows why the service won't give one", async () => {
     service.replies["POST /estimate"] = refuses("That codec doesn't come in that size.", { field: "output.codec" })
     await open()
