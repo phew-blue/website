@@ -19,6 +19,9 @@ const LEFT_OUT = '[data-gh], [class*="band-meta"] > .muted, [hidden], script, st
 /** Tags Next adds by itself. They may be missing from the record compared with, and must repeat these. */
 const ADDED = { "twitter:title": "og:title", "twitter:description": "og:description" }
 
+/** An address with no page. Next marks the 404 page noindex, which is right there and nowhere else. */
+const NO_PAGE = "/nope"
+
 /** Everything recorded about the site at this address. Throws if a request or a redirect would leave it. */
 export async function snapshot(base) {
   const { origin } = new URL(base)
@@ -47,12 +50,23 @@ export async function snapshot(base) {
 
   const sitemaps = await locs("/sitemap-index.xml")
   const sitemap = (await Promise.all(sitemaps.map(loc => locs(new URL(loc).pathname)))).flat().sort()
+  /** @type {Record<string, any>} */
   const pages = {}
+  const images = new Set()
   // The sitemap names the live site whatever the host, so only its paths are used.
-  for (const path of [...sitemap.map(loc => new URL(loc).pathname), "/nope"]) {
+  for (const path of [...sitemap.map(loc => new URL(loc).pathname), NO_PAGE]) {
     const { status, body } = await get(path)
-    pages[path] = { status, ...readPage(String(body)) }
+    const { srcs, ...page } = readPage(String(body))
+    pages[path] = { status, ...page }
+    for (const src of srcs) {
+      if (!src) throw new Error(`${path}: an image has no address`)
+      const url = new URL(src, new URL(path, origin))
+      // An image on another site is not this one's to check.
+      if (url.origin === origin) images.add(url.pathname + url.search)
+    }
   }
+  // They have to be there, but their addresses change with every way of building the site, so those aren't recorded.
+  for (const image of images) await getFile(image)
   return {
     pages,
     robots: String(await getFile("/robots.txt")),
@@ -79,17 +93,20 @@ function readPage(html) {
   const head = {
     title: only(root.querySelectorAll("head title").map(t => t.text)),
     description: only(root.querySelectorAll('meta[name="description"]').map(m => attr(m, "content"))),
+    robots: only(root.querySelectorAll('meta[name="robots"]').map(m => attr(m, "content"))),
     canonical: only(root.querySelectorAll('link[rel="canonical"]').map(l => attr(l, "href"))),
     tags: Object.fromEntries(Object.entries(tags).map(([name, values]) => [name, only(values)])),
     jsonLd,
   }
   root.querySelectorAll(LEFT_OUT).forEach(el => el.remove())
+  const images = root.querySelectorAll("img")
   return {
     ...head,
     // All spaces go: Astro writes some between elements and JSX doesn't.
     text: only(root.querySelectorAll("main").map(m => m.text.replace(/\s+/g, ""))),
     links: root.querySelectorAll("a").map(a => ({ href: attr(a, "href"), target: attr(a, "target"), rel: attr(a, "rel") })),
-    images: root.querySelectorAll("img").map(i => attr(i, "alt")),
+    images: images.map(i => attr(i, "alt")),
+    srcs: images.map(i => attr(i, "src")),
   }
 }
 
@@ -101,6 +118,8 @@ export function compare(want, got) {
     for (const [name, source] of Object.entries(ADDED))
       if (!(name in wanted) && page.tags[name] === page.tags[source]) delete page.tags[name]
   }
+  const wanted = want.pages[NO_PAGE], found = got.pages[NO_PAGE]
+  if (wanted?.robots === null && found?.robots === "noindex") found.robots = null
   return differences(want, got, "")
 }
 

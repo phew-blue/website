@@ -4,6 +4,7 @@
       "status": 200,
       "title": "phew.blue — Robert Sumner · Broadcast Technology & Software",
       "description": "VT & Edit Guarantee specialising in Outside Broadcast productions and post-production workflows. Experience with major broadcasters and broadcast technology.",
+      "robots": null,
       "canonical": "https://phew.blue/",
       "tags": {
         "og:site_name": "phew.blue",
@@ -143,6 +144,7 @@
       "status": 200,
       "title": "Blog — phew.blue",
       "description": "Field notes from the homelab and broadcast kit — mostly the things that went wrong.",
+      "robots": null,
       "canonical": "https://phew.blue/blog/",
       "tags": {
         "og:site_name": "phew.blue",
@@ -240,6 +242,7 @@
       "status": 200,
       "title": "Installing Xsquare Suite v3.5.8 on Windows 11 — phew.blue",
       "description": "Four fixes for installing EVS Xsquare Suite 3.5.8 on Windows 11: SQL Server 2019 in place of the bundled 2005, .NET 3.5, the SNMP feature, and a bogus disk-space warning.",
+      "robots": null,
       "canonical": "https://phew.blue/blog/xsquare-suite-v3-5-8-win-11/",
       "tags": {
         "og:site_name": "phew.blue",
@@ -363,6 +366,7 @@
       "status": 200,
       "title": "Software — phew.blue",
       "description": "Open-source tools built for broadcast production and homelab infrastructure.",
+      "robots": null,
       "canonical": "https://phew.blue/software/",
       "tags": {
         "og:site_name": "phew.blue",
@@ -474,6 +478,7 @@
       "status": 200,
       "title": "scan — phew.blue",
       "description": "Scan barcodes into named jobs, then export the results.",
+      "robots": null,
       "canonical": "https://phew.blue/software/scan/",
       "tags": {
         "og:site_name": "phew.blue",
@@ -579,6 +584,7 @@
       "status": 200,
       "title": "wallpaper-info — phew.blue",
       "description": "Draws a system-info panel onto your Windows wallpaper. Specs, rather than live usage.",
+      "robots": null,
       "canonical": "https://phew.blue/software/wallpaper-info/",
       "tags": {
         "og:site_name": "phew.blue",
@@ -684,6 +690,7 @@
       "status": 200,
       "title": "xeebra-ctrl — phew.blue",
       "description": "One place to monitor and configure your XEEBRA machines.",
+      "robots": null,
       "canonical": "https://phew.blue/software/xeebra-ctrl/",
       "tags": {
         "og:site_name": "phew.blue",
@@ -792,6 +799,7 @@
       "status": 404,
       "title": "404 — phew.blue",
       "description": "VT & Edit Guarantee specialising in Outside Broadcast productions and post-production workflows. Experience with major broadcasters and broadcast technology.",
+      "robots": null,
       "canonical": "https://phew.blue/404/",
       "tags": {
         "og:site_name": "phew.blue",

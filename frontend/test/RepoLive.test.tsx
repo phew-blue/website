@@ -79,6 +79,16 @@ describe("useRepo", () => {
     expect(result.current).toBe(initial)
   })
 
+  it("never shows one repo's releases as another's", async () => {
+    github([v2()])
+    const { result, rerender } = renderHook(useRepo, { initialProps: initial })
+    await waitFor(() => expect(result.current.release?.tag).toBe("v2.0.0"))
+    fetchMock.mockImplementation(() => new Promise(() => {}))
+    const other = { ...initial, repo: "phew-blue/other" }
+    rerender(other)
+    expect(result.current).toBe(other)
+  })
+
   it.each([
     ["fails", () => new Response("no", { status: 500 })],
     ["has changed", undefined],

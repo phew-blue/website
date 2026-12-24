@@ -31,8 +31,9 @@ export function useRepo(initial: RepoData): RepoData {
   }, [initial.repo])
 
   // An unreachable GitHub looks the same as a repo with no releases. Either
-  // way there is nothing to say that the build didn't already.
-  if (!live?.releases.length) return initial
+  // way there is nothing to say that the build didn't already. And until a new
+  // repo's answer is in, `live` is still the previous one's.
+  if (live?.repo !== initial.repo || !live.releases.length) return initial
   return { ...initial, release: live.release, releases: live.releases }
 }
 
