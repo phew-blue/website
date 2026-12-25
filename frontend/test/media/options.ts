@@ -89,7 +89,7 @@ export const options: Options = {
     { id: "Blue", hex: "#0092ca" },
     { id: "Coral", hex: "#ff6e6e" },
   ],
-  limits: { waiting: 6, warnBytes: 10_000_000_000, countdownSeconds: [5, 3600], clockSeconds: [10, 60], tracks: [1, 16] },
+  limits: { waiting: 6, warnBytes: 10_000_000_000, countdownSeconds: [5, 3600], clockSeconds: [10, 60], barsSeconds: [5, 120], tracks: [1, 16], parts: [1, 20] },
 }
 
 export const [phone, evs] = options.presets.map((p) => p.output)

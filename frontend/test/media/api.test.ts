@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { api, ApiError, DRAW_URL, soundUrl } from "@/lib/media/api"
+import { api, ApiError, DRAW_URL, setUrl, soundUrl } from "@/lib/media/api"
 import type { JobRequest } from "@/lib/media/types"
 import { evs, options } from "./options"
 
@@ -41,11 +41,13 @@ const calls: [string, () => Promise<unknown>, method: string, path: string, repl
   ["library", () => api.library(), "GET", "/library", { groups: [] }],
   ["make", () => api.make(request), "POST", "/jobs", job],
   ["estimate", () => api.estimate(request), "POST", "/estimate", estimate],
+  ["makeSet", () => api.makeSet(request), "POST", "/sets", { id: "5e7", jobs: [job] }],
+  ["removeSet", () => api.removeSet("5e7"), "DELETE", "/sets/5e7", undefined],
   ["remove", () => api.remove("9df2"), "DELETE", "/jobs/9df2", undefined],
 ]
 
 describe.each(calls)("%s", (name, call, method, path, reply) => {
-  const good = () => (reply === undefined ? new Response(null, { status: 204 }) : json(name === "make" ? 202 : 200, reply))
+  const good = () => (reply === undefined ? new Response(null, { status: 204 }) : json(name.startsWith("make") ? 202 : 200, reply))
 
   it("asks the right address, and gives what it answers", async () => {
     fetched.mockResolvedValue(good())
@@ -178,11 +180,22 @@ describe("an estimate no longer wanted", () => {
   })
 })
 
+it("names the set that a job is made again for", async () => {
+  fetched.mockResolvedValue(json(202, job))
+  await api.make(request, "5e7")
+  expect(fetched.mock.calls[0][0]).toBe("/media/api/v1/jobs")
+  expect(JSON.parse(fetched.mock.calls[0][1]!.body as string)).toEqual({ ...request, set: "5e7" })
+})
+
 describe("addresses", () => {
   it("escapes an id", async () => {
     fetched.mockResolvedValue(new Response(null, { status: 204 }))
     await api.remove("../me?x")
     expect(fetched.mock.calls[0][0]).toBe("/media/api/v1/jobs/..%2Fme%3Fx")
+  })
+
+  it("has the file of a set", () => {
+    expect(setUrl("a/b")).toBe("/media/api/v1/sets/a%2Fb/file")
   })
 
   it("has the drawing page and the sound", () => {

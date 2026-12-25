@@ -362,16 +362,100 @@ describe("once loaded", () => {
     expect(media.jobs.list.map((j) => j.id)).toEqual(["a"])
   })
 
+  describe("with a set", () => {
+    const part = (n: number, change: Partial<Job> = {}) => ({ ...job(`p${n}`), set: { id: "s", count: 3 }, ...change }) as Job
+    const ids = () => media.jobs.list.map((j) => j.id)
+    const has = (...jobs: Job[]) => { service.replies["GET /jobs"] = { jobs, cleared: [] } }
+    const start = async (...jobs: Job[]) => {
+      has(...jobs)
+      service.replies["DELETE /sets/s"] = service.replies["DELETE /jobs/p1"] = () => new Response(null, { status: 204 })
+      open()
+      await screen.findByLabelText("Typed")
+    }
+
+    it("takes all of it, and all of it off again", async () => {
+      await start(job("a"))
+      act(() => media.jobs.add(part(1), part(2), part(3)))
+      expect(ids()).toEqual(["p1", "p2", "p3", "a"])
+      await act(() => media.jobs.removeSet("s"))
+      expect(ids()).toEqual(["a"])
+    })
+
+    it("keeps that over a list that was asked for before", async () => {
+      await start(job("a"), part(3), part(2), part(1))
+      let answer!: (r: Response) => void
+      service.fetch.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve }))
+      act(() => media.jobs.refresh())
+      await act(() => media.jobs.removeSet("s"))
+      await act(async () => answer(Response.json({ jobs: [job("a"), part(3), part(2), part(1)], cleared: [] })))
+      expect(ids()).toEqual(["a"])
+    })
+
+    it("counts one that was gone already as deleted, and leaves one that couldn't be", async () => {
+      await start(part(1), part(2))
+      service.replies["DELETE /sets/s"] = refuses("Not now.", { code: "busy", status: 409 })
+      await expect(media.jobs.removeSet("s")).rejects.toMatchObject({ kind: "refused" })
+      expect(ids()).toEqual(["p1", "p2"])
+      service.replies["DELETE /sets/s"] = refuses("There is none.", { code: "not_found", status: 404 })
+      await act(() => media.jobs.removeSet("s"))
+      expect(ids()).toEqual([])
+    })
+
+    it("isn't given back by a late reply to Make: the set, or a part of it", async () => {
+      await start(part(3), part(2), part(1))
+      await act(() => media.jobs.remove("p1"))
+      act(() => media.jobs.add(part(1), part(2), part(3)))
+      expect(ids()).toEqual(["p3", "p2"])
+      await act(() => media.jobs.removeSet("s"))
+      act(() => media.jobs.add(part(1), part(2), part(3)))
+      expect(ids()).toEqual([])
+    })
+
+    it("doesn't show a part that was deleted elsewhere before the reply to Make came", async () => {
+      await start(part(3), part(2))
+      act(() => media.jobs.add(part(1), part(2), part(3)))
+      expect(ids()).toEqual(["p3", "p2"])
+    })
+
+    it("puts a new part in the place of a failed one, over an older list too", async () => {
+      await start(job("a"), part(3), part(2), part(1))
+      let answer!: (r: Response) => void
+      service.fetch.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve }))
+      act(() => media.jobs.refresh())
+      act(() => media.jobs.replace("p2", part(2, { id: "new" })))
+      expect(ids()).toEqual(["new", "a", "p3", "p1"])
+      await act(async () => answer(Response.json({ jobs: [job("a"), part(3), part(2), part(1)], cleared: [] })))
+      expect(ids()).toEqual(["new", "a", "p3", "p1"])
+    })
+
+    it.each(["here", "elsewhere"])("isn't given back by a late reply to Make again, once deleted %s", async (where) => {
+      await start(job("a"), part(2), part(1))
+      if (where === "here") await act(() => media.jobs.removeSet("s"))
+      has(job("a"))
+      if (where === "elsewhere") await act(async () => media.jobs.refresh())
+      act(() => media.jobs.replace("p2", part(2, { id: "new" })))
+      expect(ids()).toEqual(["a"])
+    })
+
+    it("knows more from the list than from a late reply to Make again", async () => {
+      await start(part(2, { id: "new" }), part(1))
+      act(() => media.jobs.replace("p2", part(2, { id: "new", state: "waiting" })))
+      expect(media.jobs.list.map((j) => [j.id, j.state])).toEqual([["new", "ready"], ["p1", "ready"]])
+    })
+  })
+
   it("gives the same functions each time, so that effects can depend on them", async () => {
     open()
     await screen.findByLabelText("Typed")
-    const { add, remove, refresh } = media.jobs
+    const { add, replace, remove, removeSet, refresh } = media.jobs
     const { report } = media
     act(() => add(job("a")))
     act(() => report(new ApiError("down", "")))
     await comeBack()
     expect(media.jobs.add).toBe(add)
+    expect(media.jobs.replace).toBe(replace)
     expect(media.jobs.remove).toBe(remove)
+    expect(media.jobs.removeSet).toBe(removeSet)
     expect(media.jobs.refresh).toBe(refresh)
     expect(media.report).toBe(report)
   })

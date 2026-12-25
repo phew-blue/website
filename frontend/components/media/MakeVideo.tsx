@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react"
 
 import { api, isRefusal } from "@/lib/media/api"
 import { isFinished } from "@/lib/media/jobs"
-import type { Estimate, Job, JobRequest } from "@/lib/media/types"
+import type { Estimate, FormRequest, Job } from "@/lib/media/types"
 import { bytes, roughly } from "@/lib/media/when"
 import { Action, Wrong } from "./controls"
 import { goToProblem, type Problem } from "./field"
@@ -15,23 +15,24 @@ import { useOnce } from "./useOnce"
 const PAUSE = 400
 
 interface Props {
-  request: JobRequest
+  request: FormRequest
   /** What is wrong with the request, if anything. */
   check: () => Problem | null
   /** Told what to show at a field, and null when there is nothing any more. */
   onProblem: (problem: Problem | null) => void
 }
 
-/** How big the video will be, and the button that has it made. */
+/** How big the video or the set will be, and the button that has it made. */
 export function MakeVideo({ request, check, onProblem }: Props) {
-  const { jobs, connection, report, signedOut } = useMedia()
+  const { options, jobs, connection, report, signedOut } = useMedia()
+  const { parts } = request
   const key = JSON.stringify(request)
   const latest = useRef(key)
   latest.current = key
 
   // Each answer is kept with what it is about, and shows for nothing else.
   const [answer, setAnswer] = useState<{ key: string; estimate?: Estimate; refusal?: string }>()
-  const [outcome, setOutcome] = useState<{ key: string; made?: Job; refusal?: string }>()
+  const [outcome, setOutcome] = useState<{ key: string; made?: Job[]; refusal?: string }>()
   const [sending, setSending] = useState(false)
   const once = useOnce()
   const about = useId()
@@ -87,9 +88,9 @@ export function MakeVideo({ request, check, onProblem }: Props) {
     setOutcome(undefined)
     setSending(true)
     try {
-      const job = await api.make(request)
-      jobs.add(job)
-      setOutcome({ key: latest.current, made: job })
+      const made = parts ? (await api.makeSet(request)).jobs : [await api.make(request)]
+      jobs.add(...made)
+      setOutcome({ key: latest.current, made })
       return true
     } catch (e) {
       // What has been changed since isn't the field's problem any more.
@@ -103,12 +104,12 @@ export function MakeVideo({ request, check, onProblem }: Props) {
   })
 
   const result = outcome?.key === key ? outcome : undefined
-  const isMaking = jobs.list.some(j => j.id === result?.made?.id && !isFinished(j))
+  const isMaking = jobs.list.some(j => result?.made?.some(m => m.id === j.id) && !isFinished(j))
   return (
     <div className="flex flex-col gap-s3">
       <p id={about} className="min-h-s5 text-sm text-text-muted">
         {signedOut ? "Sign in again at the top of the page to make this."
-          : estimate ? <Size {...estimate} />
+          : estimate ? <Size {...estimate} files={parts ? "these files" : "this file"} />
           // Said once is enough.
           : refusal ? refusal !== result?.refusal && refusal
           : check() ? null : "Working out the size…"}
@@ -121,19 +122,19 @@ export function MakeVideo({ request, check, onProblem }: Props) {
         aria-disabled={sending || isFull || undefined}
         onClick={() => void make()}
       >
-        {sending ? "Sending…" : "Make video"}
+        {sending ? "Sending…" : parts && parts <= options.limits.parts[1] ? `Make ${parts} videos` : "Make video"}
       </Action>
       {result?.refusal && <Wrong>{result.refusal}</Wrong>}
       {/* There from the start, or what it says later isn't heard. Empty, it takes no room. */}
-      <p role="status" className="text-sm empty:-mt-s3">{isMaking && `Making “${result!.made!.title}”.`}</p>
+      <p role="status" className="text-sm empty:-mt-s3">{isMaking && `Making “${result!.made![0].title}”.`}</p>
     </div>
   )
 }
 
-function Size({ bytes: size, seconds, warn, fits, startAt }: Estimate) {
-  if (!fits) return <span role="alert" className="text-bad">There isn&apos;t room for this file.</span>
+function Size({ bytes: size, seconds, warn, fits, startAt, files }: Estimate & { files: "this file" | "these files" }) {
+  if (!fits) return <span role="alert" className="text-bad">There isn&apos;t room for {files}.</span>
   const words = [
-    warn ? `This is a big file: about ${bytes(size)}.` : `About ${bytes(size)}.`,
+    warn ? `${files === "this file" ? "This is a big file" : "These files are big"}: about ${bytes(size)}.` : `About ${bytes(size)}.`,
     `Takes ${roughly(seconds)}.`,
     startAt && `Start the video at ${startAt}.`,
   ]

@@ -20,7 +20,7 @@
 </style>
 <canvas width="1920" height="1080"></canvas>
 <script type="module">
-  import { BARS, BEEP, check, clockSeconds, clockText, fpsOf, lengthOf, TONE, TRACK, tracksOf } from "./media-rules.mjs"
+  import { barsOf, BEEP, check, clockSeconds, clockText, fpsOf, lengthOf, TONE, TRACK, tracksOf } from "./media-rules.mjs"
 
   const g = document.querySelector("canvas").getContext("2d")
   const [W, H] = [1920, 1080]
@@ -85,11 +85,12 @@
       logo(logoSize, { left: 140, middle: W / 2, right: W - 140 }[logoPos])
     },
 
-    clock({ logoSize, logoPos = "below", bars, flash, seconds, ...texts }, at) {
+    clock({ logoSize, logoPos = "below", bars, barsSeconds, flash, seconds, ...texts }, at) {
       start()
-      if (bars && at < BARS) return write("Bars and tone", W / 2, 540, 160)
+      const before = barsOf({ bars, barsSeconds })
+      if (at < before) return write("Bars and tone", W / 2, 540, 160)
       const total = clockSeconds({ seconds })
-      const left = total - (bars ? at - BARS : at)
+      const left = total - (at - before)
       if (flash && left <= BEEP && left > BEEP - 0.1) {
         g.fillStyle = LIGHT
         g.fillRect(0, 120, W, H - 120)

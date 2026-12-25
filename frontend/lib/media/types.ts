@@ -32,7 +32,10 @@ export interface Options {
     warnBytes: number
     countdownSeconds: [min: number, max: number]
     clockSeconds: [min: number, max: number]
+    barsSeconds: [min: number, max: number]
     tracks: [min: number, max: number]
+    /** How many parts a programme can have. */
+    parts: [min: number, max: number]
   }
 }
 
@@ -70,6 +73,8 @@ export interface IdentDetails {
 export interface ClockDetails {
   seconds?: number
   bars?: boolean
+  /** How long the bars and tone last, before `seconds` begins. */
+  barsSeconds?: number
   flash?: boolean
   id?: string
   title?: string
@@ -95,6 +100,9 @@ export type JobRequest =
   | { kind: "ident"; details: IdentDetails; output: Output }
   | { kind: "clock"; details: ClockDetails; output: Output }
   | { kind: "countdown"; details: CountdownDetails; output: Output }
+
+/** What a form asks for: one video, or with `parts` a clock for each part of a programme, as one set. */
+export type FormRequest = JobRequest & { parts?: number }
 
 /* Answers */
 
@@ -132,7 +140,14 @@ export interface Job {
   file: { name: string; bytes: number; url: string } | null
   preview: string | null
   error: ApiErrorBody["error"] | null
+  /** The set it was made in, of `count` parts. Which one it is, "1 of 3", is in its request. */
+  set: { id: string; count: number } | null
   request: JobRequest
+}
+
+export interface SetReply {
+  id: string
+  jobs: Job[]
 }
 
 export interface Cleared {

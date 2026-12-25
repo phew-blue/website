@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { autoColour, check, defaults, soundSpec, toRequest, type Forms } from "@/lib/media/details"
+import { autoColour, check, defaults, soundSpec, toDraw, toRequest, type Forms } from "@/lib/media/details"
 import type { JobRequest, Kind } from "@/lib/media/types"
 import { evs, options } from "./options"
 
@@ -43,7 +43,7 @@ describe("defaults", () => {
 
   it("are a fresh copy each time", () => {
     defaults("ident").name = "changed"
-    expect(defaults("ident").name).toBe("")
+    expect(defaults("ident").name).toBe("A")
   })
 })
 
@@ -74,7 +74,6 @@ describe("check", () => {
     ["a long title", clock({ title: "x".repeat(81) }), "details.title"],
     ["a long episode", clock({ episode: "x".repeat(81) }), "details.episode"],
     ["a long version", clock({ version: "x".repeat(61) }), "details.version"],
-    ["a long part", clock({ part: "x".repeat(41) }), "details.part"],
     ["a long countdown title", countdown({ title: "x".repeat(81) }), "details.title"],
   ])("refuses %s", (_, req, field) => {
     const problem = check(req, options)
@@ -136,6 +135,74 @@ describe("check", () => {
   })
 })
 
+describe("the parts of a programme", () => {
+  const at = (part: string, parts: string, allParts = false) => clock({ part, parts, allParts })
+  const between = "Between 1 and 20 parts."
+
+  it.each([
+    ["1", "", "Fill in both boxes."],
+    ["", "3", "Fill in both boxes."],
+    [" ", "3", "Fill in both boxes."],
+    ["4", "3", "There are only 3 parts."],
+    ["99", "3", "There are only 3 parts."],
+    ["2", "1", "There is only 1 part."],
+    ["0", "3", between],
+    ["0", "0", between],
+    ["1", "0", between],
+    ["1", "21", between],
+    ["25", "25", between],
+    ["x", "3", between],
+    ["1", "3x", between],
+    ["1.5", "3", between],
+    ["1 of 2", "3", between],
+  ])("%j of %j is refused", (part, parts, message) => {
+    expect(check(at(part, parts), options)).toEqual({ field: "details.part", message })
+  })
+
+  it.each([["1", "1", "1 of 1"], [" 2 ", "3", "2 of 3"], ["01", "20", "1 of 20"], ["20", "20", "20 of 20"]])(
+    "%j of %j is sent", (part, parts, line) => {
+      const request = at(part, parts)
+      expect(request.details).toHaveProperty("part", line)
+      expect(request).not.toHaveProperty("parts")
+      expect(check(request, options)).toBeNull()
+      expect(toDraw(request, options)).toEqual(request)
+    })
+
+  it("are left out with both boxes empty", () => {
+    for (const allParts of [false, true]) {
+      expect(at("", " ", allParts).details).not.toHaveProperty("part")
+      expect(at("", "", allParts)).not.toHaveProperty("parts")
+    }
+  })
+
+  it("can all be asked for, from two", () => {
+    const { details, ...rest } = at("", "3", true)
+    expect(rest).toEqual({ kind: "clock", output: evs, parts: 3 })
+    expect(details).not.toHaveProperty("part")
+    // What the first box still holds doesn't matter.
+    expect(at("9", "3", true)).toEqual(at("", "3", true))
+    expect(check(at("", "20", true), options)).toBeNull()
+    expect(check(at("", "21", true), options)).toEqual({ field: "parts", message: between })
+    expect(at("1", "1", true)).toEqual(at("1", "1"))
+    expect(at("1", "x", true)).toEqual(at("1", "x"))
+  })
+
+  it("take their limit from the options", () => {
+    const fewer = { ...options, limits: { ...options.limits, parts: [1, 4] as [number, number] } }
+    expect(check(at("1", "5"), fewer)?.message).toBe("Between 1 and 4 parts.")
+    expect(check(at("", "5", true), fewer)?.message).toBe("Between 1 and 4 parts.")
+  })
+
+  it("are drawn as the first of a set, and not at all while half typed", () => {
+    const none = at("", "")
+    const drawn = (part: string, parts: string, all = false) => toDraw(at(part, parts, all), options)
+    expect(drawn("", "3", true)).toEqual({ ...none, details: { ...none.details, part: "1 of 3" } })
+    for (const [part, parts] of [["1", ""], ["", "3"], ["4", "3"], ["x".repeat(50), "3"]]) expect(drawn(part, parts)).toEqual(none)
+    expect(drawn("", "21", true)).toEqual(none)
+    expect(toDraw(ident(), options)).toEqual(ident())
+  })
+})
+
 describe("toRequest", () => {
   it("sends an ident", () => {
     expect(ident({ name: " Red ", say: "", colour: "#c92e2e" })).toEqual({
@@ -188,7 +255,7 @@ describe("toRequest", () => {
     for (const req of requests) {
       for (const [field, value] of Object.entries(req.output)) expect(value, field).toBeTypeOf("string")
       for (const [field, value] of Object.entries(req.details)) {
-        const type = ["tracks", "seconds"].includes(field) ? "number" : ["bars", "flash"].includes(field) ? "boolean" : "string"
+        const type = ["tracks", "seconds", "barsSeconds"].includes(field) ? "number" : ["bars", "flash"].includes(field) ? "boolean" : "string"
         expect(value, field).toBeTypeOf(type)
       }
     }
@@ -216,6 +283,12 @@ describe("soundSpec", () => {
     const text = { id: "secret", title: "secret", episode: "secret", version: "secret", part: "secret" }
     expect(decode(soundSpec(clock(text, { ...evs, tc: "10:00:00:00" })))).toEqual({
       kind: "clock", seconds: 30, bars: false, flash: true, rate: "50i", level: "-18",
+    })
+  })
+
+  it("holds how long a clock's bars are, if it has any", () => {
+    expect(decode(soundSpec(clock({ bars: true, barsSeconds: "45" })))).toEqual({
+      kind: "clock", seconds: 30, bars: true, barsSeconds: 45, flash: true, rate: "50i", level: "-18",
     })
   })
 

@@ -32,9 +32,11 @@ import { isIPv6 } from "node:net"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { parseArgs } from "node:util"
+import { crc32 } from "node:zlib"
 
 import {
-  BARS, BEEP, bytesOf, check, checkSound, clockSeconds, clockText, codecName, lengthOf, options, TRACK, tracksOf,
+  barsOf, BEEP, bytesOf, check, checkSet, checkSound, clockSeconds, clockText, codecName, lengthOf, options, partsOf, TRACK,
+  tracksOf,
 } from "./media-rules.mjs"
 
 const API = "/media/api/v1"
@@ -137,17 +139,27 @@ class Jobs {
   /** Oldest first. */
   #unfinished = (lane) => this.#jobs.filter((j) => j.lane === lane && j.finishedAt === null).reverse()
 
-  #clearUp(now) {
-    const finished = this.#jobs.filter((j) => j.finishedAt !== null)
-    const clear = (reason) => {
-      const job = finished.pop()
-      this.#jobs.splice(this.#jobs.indexOf(job), 1)
-      this.#cleared.unshift({ title: job.title, at: now, reason })
+  /** The jobs, with those of a set together: they wait, are kept and are cleared as one. Newest first. */
+  #entries() {
+    const entries = new Map()
+    for (const job of this.#jobs) {
+      const key = job.set?.id ?? job.id
+      entries.set(key, [...(entries.get(key) ?? []), job])
     }
-    while (finished.length && now - finished.at(-1).finishedAt > KEEP.age) clear("age")
+    return [...entries.values()]
+  }
+
+  #clearUp(now) {
+    const finished = this.#entries().filter((jobs) => jobs.every((j) => j.finishedAt !== null))
+    const clear = (reason) => {
+      const jobs = finished.pop()
+      this.#jobs = this.#jobs.filter((j) => !jobs.includes(j))
+      this.#cleared.unshift({ title: jobs[0].title, at: now, reason })
+    }
+    while (finished.length && now - Math.max(...finished.at(-1).map((j) => j.finishedAt)) > KEEP.age) clear("age")
     while (finished.length > KEEP.count) clear("count")
-    // One video bigger than that on its own may stay.
-    while (finished.length > 1 && roomFor(finished) > KEEP.space) clear("space")
+    // One bigger than that on its own may stay.
+    while (finished.length > 1 && roomFor(finished.flat()) > KEEP.space) clear("space")
     this.#cleared = this.#cleared.filter((c) => now - c.at <= CLEARED_FOR)
   }
 
@@ -156,6 +168,14 @@ class Jobs {
     const job = this.#jobs.find((j) => j.id === id)
     if (!job) throw notFound()
     return job
+  }
+
+  /** What there is of a set, part 1 first. */
+  #findSet(id) {
+    this.#moveOn()
+    const jobs = this.#jobs.filter((j) => j.set?.id === id)
+    if (!jobs.length) throw notFound()
+    return jobs.sort((a, b) => parseInt(a.request.details.part) - parseInt(b.request.details.part))
   }
 
   list() {
@@ -167,6 +187,7 @@ class Jobs {
   }
 
   get = (id) => this.#show(this.#find(id))
+  getSet = (id) => this.#findSet(id).map((j) => this.#show(j))
 
   fits(bytes) {
     this.#moveOn()
@@ -174,13 +195,41 @@ class Jobs {
   }
 
   add(request) {
+    this.#queue()
+    return this.#show(this.#put(request))
+  }
+
+  /** Adds a job for each part of a set. */
+  addSet(request) {
+    this.#queue()
+    const set = { id: newId(), count: request.parts }
+    const jobs = partsOf(request).map((part) => this.#put(part, set))
+    return { id: set.id, jobs: jobs.map((j) => this.#show(j)) }
+  }
+
+  /** Adds a job in the place of the part of a set that failed. */
+  addAgain(request, id) {
+    const jobs = this.#findSet(id)
+    const failed = jobs.find((j) => j.interrupted && j.request.details.part === request.details.part)
+    if (!failed) throw invalid({ field: "set", message: "That part of the set hasn't failed." })
+    if (!jobs.some(isWaiting)) this.#queue()
+    this.#drop(failed)
+    return this.#show(this.#put(request, failed.set))
+  }
+
+  /** Refuses one more when enough are waiting. */
+  #queue() {
     this.#moveOn()
-    if (this.#jobs.filter((j) => j.finishedAt === null && j.startedAt === null).length >= options.limits.waiting) {
+    if (this.#entries().filter((jobs) => jobs.some(isWaiting)).length >= options.limits.waiting) {
       throw new Refusal(429, "queue_full", "Six videos are already waiting. Try again when one is done.")
     }
+  }
+
+  #put(request, set = null) {
     const { kind, details } = request
     const job = {
-      id: randomBytes(8).toString("hex"),
+      id: newId(),
+      set,
       request,
       title: titleOf(request),
       lane: kind === "countdown" && details.seconds > 300 ? "long" : "short",
@@ -191,11 +240,13 @@ class Jobs {
       interrupted: false,
     }
     this.#jobs.unshift(job)
-    return this.#show(job)
+    return job
   }
 
-  remove(id) {
-    const job = this.#find(id)
+  remove = (id) => this.#drop(this.#find(id))
+  removeSet = (id) => this.#findSet(id).forEach((j) => this.#drop(j))
+
+  #drop(job) {
     if (job.finishedAt === null && job.startedAt !== null) this.#free[job.lane] = this.#now()
     this.#jobs.splice(this.#jobs.indexOf(job), 1)
   }
@@ -227,7 +278,7 @@ class Jobs {
 
   /** A job as the API gives it. */
   #show(job) {
-    const { id, request, title, lane, bytes, createdAt, finishedAt, interrupted } = job
+    const { id, set, request, title, lane, bytes, createdAt, finishedAt, interrupted } = job
     const { state, progress } = this.#state(job)
     const url = `${API}/jobs/${id}`
     const ready = state === "ready"
@@ -247,10 +298,14 @@ class Jobs {
       file: ready ? { name: fileName(request), bytes: VIDEO.length, url: `${url}/file` } : null,
       preview: ready ? `${url}/preview` : null,
       error: interrupted ? { code: "interrupted", message: "The service was restarted before this was finished." } : null,
+      set,
       request,
     }
   }
 }
+
+const newId = () => randomBytes(8).toString("hex")
+const isWaiting = (job) => job.finishedAt === null && job.startedAt === null
 
 const date = (ms) => new Date(ms).toISOString().replace(/\.\d+/, "")
 
@@ -270,11 +325,15 @@ function summaryOf(request) {
   return `${output.size} ${output.rate}, ${codecName(request)}, ${about[kind]()}`
 }
 
-function fileName(request) {
-  const { size, rate, codec, wrap } = request.output
-  const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
-  return `${slug(titleOf(request)) || request.kind}-${slug(`${size} ${rate} ${codec}`)}.${wrap}`
+const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
+
+/** The name of a job's file, or of a ZIP of several. */
+function fileName(request, { part = request.details.part && `part ${request.details.part}`, end = request.output.wrap } = {}) {
+  const { size, rate, codec } = request.output
+  return `${[slug(titleOf(request)) || request.kind, slug(part ?? ""), slug(`${size} ${rate} ${codec}`)].filter(Boolean).join("-")}.${end}`
 }
+
+const sum = (numbers) => numbers.reduce((a, b) => a + b, 0)
 
 /** A made-up figure for a real service. Here it takes about ten seconds. */
 const secondsToMake = (request) => Math.round(15 + lengthOf(request) * 0.23)
@@ -309,6 +368,43 @@ const sendVideo = (req, res, name) =>
   })
 const sendPreview = (req, res) => sendFile(req, res, VIDEO, { "Content-Type": "video/mp4" })
 
+/** A ZIP of files as they are, none of them packed: a header before each, and an index of the same at the end. */
+function zipOf(files) {
+  const lengths = (buffers) => sum(buffers.map((b) => b.length))
+  const [bodies, index] = [[], []]
+  let at = 0
+  for (const { name, data, date } of files) {
+    const about = Buffer.alloc(26)
+    about.writeUInt16LE(20, 0) // the version it takes to read this: 2.0
+    // Then two for flags and two for how it is packed: 0, not at all.
+    about.writeUInt16LE((date.getUTCHours() << 11) | (date.getUTCMinutes() << 5) | (date.getUTCSeconds() >> 1), 6)
+    about.writeUInt16LE(((date.getUTCFullYear() - 1980) << 9) | ((date.getUTCMonth() + 1) << 5) | date.getUTCDate(), 8)
+    about.writeUInt32LE(crc32(data), 10)
+    about.writeUInt32LE(data.length, 14)
+    about.writeUInt32LE(data.length, 18)
+    about.writeUInt16LE(name.length, 22)
+    const place = Buffer.alloc(14)
+    place.writeUInt32LE(at, 10)
+    const body = [Buffer.from("PK\x03\x04"), about, Buffer.from(name), data]
+    bodies.push(...body)
+    index.push(Buffer.from("PK\x01\x02\x14\x00"), about, place, Buffer.from(name))
+    at += lengths(body)
+  }
+  const end = Buffer.alloc(22)
+  end.write("PK\x05\x06")
+  end.writeUInt16LE(files.length, 8)
+  end.writeUInt16LE(files.length, 10)
+  end.writeUInt32LE(lengths(index), 12)
+  end.writeUInt32LE(at, 16)
+  return Buffer.concat([...bodies, ...index, end])
+}
+
+function sendSet(req, res, jobs) {
+  const files = jobs.map(({ file, finishedAt }) => ({ name: file.name, data: VIDEO, date: new Date(finishedAt) }))
+  const name = fileName(jobs[0].request, { part: `${jobs.length} parts`, end: "zip" })
+  sendFile(req, res, zipOf(files), { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="${name}"` })
+}
+
 /* The sounds */
 
 const SAMPLES = 8000 // a second
@@ -322,7 +418,7 @@ function tonesOf({ kind, ...details }) {
     const tracks = Array.from({ length: tracksOf(details) }, (_, i) => [i * TRACK, (i + 0.8) * TRACK, 300 + i * 40])
     return [...tracks, [spoken, end, 1000]]
   }
-  return [...(details.bars ? [[0, BARS, 1000]] : []), ...(details.flash ? [[end - BEEP, end - BEEP + 0.1, 1000]] : [])]
+  return [...(details.bars ? [[0, barsOf(details), 1000]] : []), ...(details.flash ? [[end - BEEP, end - BEEP + 0.1, 1000]] : [])]
 }
 
 /** A quiet stereo WAV of 16 bits. */
@@ -392,10 +488,8 @@ function parseJSON(bytes) {
   return value
 }
 
-/** The request in the body, once it is known to be good. */
-async function readRequest(req) {
-  const request = await readJSON(req)
-  const wrong = check(request)
+/** A request, once it is known to be good. */
+function checked(request, wrong) {
   if (wrong) throw invalid(wrong)
   return request
 }
@@ -439,11 +533,13 @@ async function answer(req, res, { route, query, jobs, full, origin, nameReady })
     case "GET /sound":
       return sound(req, res, query, nameReady)
     case "POST /estimate": {
-      const request = await readRequest(req)
-      const bytes = bytesOf(request)
+      const request = await readJSON(req)
+      checked(request, request.parts === undefined ? check(request) : checkSet(request))
+      const all = request.parts === undefined ? [request] : partsOf(request)
+      const bytes = sum(all.map(bytesOf))
       return sendJSON(res, 200, {
         bytes,
-        seconds: secondsToMake(request),
+        seconds: sum(all.map(secondsToMake)),
         warn: bytes > options.limits.warnBytes,
         fits: fits(bytes),
         startAt: startOf(request),
@@ -452,10 +548,28 @@ async function answer(req, res, { route, query, jobs, full, origin, nameReady })
     case "GET /jobs":
       return sendJSON(res, 200, jobs.list())
     case "POST /jobs": {
-      const request = await readRequest(req)
+      const { set, ...request } = await readJSON(req)
+      checked(request, check(request))
+      if (set !== undefined && typeof set !== "string") throw invalid({ field: "set", message: "This has to be the id of a set." })
       if (!fits(bytesOf(request))) throw new Refusal(507, "no_space", "There isn't room for this video. Delete some first.")
-      return sendJSON(res, 202, jobs.add(request))
+      return sendJSON(res, 202, set === undefined ? jobs.add(request) : jobs.addAgain(request, set))
     }
+    case "POST /sets": {
+      const request = await readJSON(req)
+      checked(request, checkSet(request))
+      if (!fits(sum(partsOf(request).map(bytesOf)))) {
+        throw new Refusal(507, "no_space", "There isn't room for these videos. Delete some first.")
+      }
+      return sendJSON(res, 202, jobs.addSet(request))
+    }
+    case "GET /sets/*/file": {
+      const parts = jobs.getSet(second)
+      if (!parts.every((j) => j.file)) throw new Refusal(409, "not_ready", "Some of these videos have no file yet.")
+      return sendSet(req, res, parts)
+    }
+    case "DELETE /sets/*":
+      jobs.removeSet(second)
+      return res.writeHead(204, { "Cache-Control": PRIVATE }).end()
     case "GET /jobs/*":
       return sendJSON(res, 200, jobs.get(second))
     case "DELETE /jobs/*":

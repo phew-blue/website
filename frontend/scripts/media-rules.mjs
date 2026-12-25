@@ -6,7 +6,7 @@
  * API, so that a mistake in either one shows.
  */
 
-const range = { countdownSeconds: [5, 3600], clockSeconds: [10, 60], tracks: [1, 16] }
+const range = { countdownSeconds: [5, 3600], clockSeconds: [10, 60], barsSeconds: [5, 120], tracks: [1, 16], parts: [1, 20] }
 
 /** With what the service keeps to itself: fps, frames a second. */
 const RATES = [
@@ -139,6 +139,7 @@ const DETAILS = {
   clock: {
     seconds: whole(range.clockSeconds),
     bars: yesOrNo,
+    barsSeconds: whole(range.barsSeconds),
     flash: yesOrNo,
     id: text(40),
     title: text(80),
@@ -172,8 +173,8 @@ const OUTPUT = {
 /** The only fields that change the sound. */
 const { rate, level } = OUTPUT
 const { name, say, tracks } = DETAILS.ident
-const { seconds, bars, flash } = DETAILS.clock
-const SOUND = { ident: { name, say, tracks, rate, level }, clock: { seconds, bars, flash, rate, level } }
+const { seconds, bars, barsSeconds, flash } = DETAILS.clock
+const SOUND = { ident: { name, say, tracks, rate, level }, clock: { seconds, bars, barsSeconds, flash, rate, level } }
 
 const problem = (field, message) => ({ field, message })
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v)
@@ -237,6 +238,15 @@ export function check(request, { draft = false } = {}) {
   }
 }
 
+/** The same for a set: a clock without a part, and how many parts to make of it. */
+export function checkSet({ parts, ...clock }) {
+  if (parts === undefined) return problem("parts", "This is missing.")
+  if (clock.kind !== "clock") return problem("kind", "Only a clock comes in parts.")
+  if (clock.details?.part !== undefined) return problem("details.part", "The parts of a set are numbered for you.")
+  const wrong = whole([2, range.parts[1]])(parts)
+  return wrong ? problem("parts", wrong) : check(clock)
+}
+
 /** The same for what GET /sound is asked. */
 export function checkSound(spec) {
   if (!isObject(spec) || !Object.hasOwn(SOUND, spec.kind)) return problem("kind", "Only an ident or a clock has a sound to hear.")
@@ -248,13 +258,18 @@ export function checkSound(spec) {
 
 /* What follows is about a request that passed. */
 
+/** The request for each part of a set. */
+export const partsOf = ({ parts, ...clock }) =>
+  Array.from({ length: parts }, (_, i) => ({ ...clock, details: { ...clock.details, part: `${i + 1} of ${parts}` } }))
+
 export const tracksOf = (details) => details.tracks ?? 8
 
 /* How long things last, in seconds. */
 /** An ident says each of its tracks in turn, then holds a tone. */
 export const TRACK = 1.8
 export const TONE = 5
-export const BARS = 20
+/** The bars and tone before a clock, if it has any. */
+export const barsOf = (details) => (details.bars ? (details.barsSeconds ?? 20) : 0)
 /** The beep comes this long before a clock ends. */
 export const BEEP = 3
 /** A countdown stays on 0:00. */
@@ -271,7 +286,7 @@ export const clockSeconds = (details) => details.seconds ?? 30
 /** The length of the video in seconds. */
 export function lengthOf({ kind, details }) {
   if (kind === "ident") return tracksOf(details) * TRACK + TONE
-  return kind === "clock" ? clockSeconds(details) + (details.bars ? BARS : 0) : details.seconds + HOLD
+  return kind === "clock" ? clockSeconds(details) + barsOf(details) : details.seconds + HOLD
 }
 
 export const fpsOf = ({ output }) => RATES.find((r) => r.id === output.rate).fps

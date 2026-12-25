@@ -8,11 +8,11 @@ import { ConfirmSheet } from "@/brand/kit/ConfirmSheet"
 import { EmptyState } from "@/brand/kit/EmptyState"
 import { List } from "@/brand/kit/ListRow"
 import { ProgressBar } from "@/brand/kit/ProgressBar"
-import { api, isRefusal } from "@/lib/media/api"
-import { isFinished, stage } from "@/lib/media/jobs"
+import { api, isRefusal, setUrl } from "@/lib/media/api"
+import { entries, isDone, isFinished, isReady, isSet, nameOf, partOf, stage, type Entry, type JobSet } from "@/lib/media/jobs"
 import { load, save } from "@/lib/media/stored"
 import type { Cleared, Job } from "@/lib/media/types"
-import { bytes } from "@/lib/media/when"
+import { bytes, plural } from "@/lib/media/when"
 import { Action, Wrong } from "./controls"
 import { Download } from "./Download"
 import styles from "./JobList.module.css"
@@ -28,38 +28,55 @@ const DOUBLE_TAP = 500
 
 /** Every video there is, being made or finished, whichever page it was made on. */
 export function JobList() {
-  const { jobs: { list, cleared, remove }, report } = useMedia()
+  const { jobs: { list, cleared, remove, removeSet }, report } = useMedia()
+  const all = entries(list)
   const id = useId()
   const heading = useRef<HTMLHeadingElement>(null)
-  const news = useNews(list)
+  const [news, tellMade] = useNews(list)
   const [playing, setPlaying] = useState<string>()
-  /** The job that is asked about, as it was then. */
-  const [asked, setAsked] = useState<Job>()
+  /** The job or set that is asked about, as it was then. */
+  const [asked, setAsked] = useState<Entry>()
   const askedAt = useRef(0)
   /** When a press last moved the rows. */
   const movedAt = useRef(-Infinity)
 
-  /** The button that asked. */
-  const asker = useRef<HTMLElement>(null)
+  /** The button that asked, and where the focus goes if that is gone afterwards. */
+  const asker = useRef<{ button: HTMLElement; onGone: () => void }>(null)
 
-  const ask = (job: Job, button: HTMLElement) => {
-    setAsked(job)
-    asker.current = button
+  const ask = (entry: Entry, button: HTMLElement, onGone: () => void) => {
+    setAsked(entry)
+    asker.current = { button, onGone }
     askedAt.current = performance.now()
   }
   const moveOn = () => heading.current?.focus({ preventScroll: true })
 
-  const now = asked && list.find(j => j.id === asked.id)
+  const now = asked && [...all, ...list].find(e => e.id === asked.id && isSet(e) === isSet(asked))
   // What was asked about a video that is being made isn't about a finished one.
-  const isAsking = now !== undefined && isFinished(now) === isFinished(asked!)
+  const isAsking = now !== undefined && isDone(now) === isDone(asked!)
+  // For good, or it would ask again by itself: a part that is made again takes a set back to unfinished.
+  if (asked && !isAsking) setAsked(undefined)
   // The sheet gives the focus back to nothing.
   useEffect(() => {
     if (!isAsking) return
     return () => {
-      if (asker.current?.isConnected) asker.current.focus({ preventScroll: true })
-      else moveOn()
+      const { button, onGone } = asker.current!
+      if (button.isConnected) button.focus({ preventScroll: true })
+      else onGone()
     }
   }, [isAsking])
+
+  const row = (job: Job, onGone: () => void) => (
+    <Row
+      key={job.id}
+      job={job}
+      movedAt={movedAt}
+      isPlaying={playing === job.id}
+      onPlay={setPlaying}
+      onAsk={(job, button) => ask(job, button, onGone)}
+      onMadeAgain={tellMade}
+      onGone={onGone}
+    />
+  )
 
   return (
     <section className={`section ${styles.videos}`} aria-labelledby={id}>
@@ -67,17 +84,9 @@ export function JobList() {
       <p role="status" className="sr-only">{news && <span key={news.count}>{news.text}</span>}</p>
       {list.length ? (
         <List>
-          {list.map(job => (
-            <Row
-              key={job.id}
-              job={job}
-              movedAt={movedAt}
-              isPlaying={playing === job.id}
-              onPlay={setPlaying}
-              onAsk={ask}
-              onGone={moveOn}
-            />
-          ))}
+          {all.map(entry => isSet(entry)
+            ? <Group key={entry.id} set={entry} row={row} onAsk={(set, button) => ask(set, button, moveOn)} onGone={moveOn} />
+            : row(entry, moveOn))}
         </List>
       ) : <EmptyState title="Nothing here yet." />}
       <Notices cleared={cleared} onDismiss={moveOn} />
@@ -86,13 +95,13 @@ export function JobList() {
           open
           onOpenChange={() => setAsked(undefined)}
           tone="danger"
-          {...isFinished(asked)
-            ? { title: `Delete “${asked.title}”?`, confirmLabel: "Delete" }
-            : { title: `Stop making “${asked.title}”?`, confirmLabel: "Stop", cancelLabel: "Carry on" }}
+          {...isSet(now) ? questionOfSet(now) : isFinished(now)
+            ? { title: `Delete “${nameOf(now)}”?`, confirmLabel: "Delete" }
+            : { title: `Stop making “${nameOf(now)}”?`, confirmLabel: "Stop", cancelLabel: "Carry on" }}
           onConfirm={() => {
             // Tapped on the button that asked, not here. It closes the question again.
             if (performance.now() - askedAt.current < DOUBLE_TAP) return
-            return remove(asked.id).then(
+            return (isSet(asked) ? removeSet : remove)(asked.id).then(
               () => { movedAt.current = performance.now() },
               (e: unknown) => {
                 if (!isRefusal(e)) report(e)
@@ -107,6 +116,15 @@ export function JobList() {
   )
 }
 
+const questionOfSet = (set: JobSet) => isDone(set)
+  ? { title: `Delete all parts of “${set.title}”?`, confirmLabel: "Delete all" }
+  : {
+      title: `Stop making all parts of “${set.title}”?`,
+      description: set.jobs.some(isReady) && "The parts that are ready are deleted too.",
+      confirmLabel: "Stop all",
+      cancelLabel: "Carry on",
+    }
+
 const why = (e: unknown) => ownWords(e) ?? "Sign in again at the top of the page."
 
 /** Shows what is true only until the service is reached again. */
@@ -116,19 +134,91 @@ function UntilConnected({ children }: { children: string }) {
   return connection === before && children
 }
 
-/** What a screen reader hears of the list: which videos were finished or failed since the last one. */
+/**
+ * What a screen reader hears of the list: which videos were finished or failed
+ * since the last one. Of a set, which parts failed, and once that all are ready.
+ * And that a part is made again, once the function given back is told of it: its
+ * row can't say so, as it goes.
+ */
 function useNews(list: Job[]) {
   const [news, setNews] = useState<{ count: number; text: string }>()
-  const unfinished = useRef(new Set<string>())
+  const [made, tellMade] = useState<Job>()
+  // Counted, so that the same words about another video are heard as well.
+  const say = (text: string) => setNews(now => ({ count: (now?.count ?? 0) + 1, text }))
+  /** The jobs that were being made, and the sets that weren't ready. */
+  const before = useRef(new Set<string>())
   useEffect(() => {
-    const done = list.filter(j => isFinished(j) && unfinished.current.has(j.id))
-    unfinished.current = new Set(list.filter(j => !isFinished(j)).map(j => j.id))
-    if (!done.length) return
-    const text = done.map(j => `“${j.title}” ${j.state === "ready" ? "is ready" : "failed"}.`).join(" ")
-    // Counted, so that the same words about another video are heard as well.
-    setNews(now => ({ count: (now?.count ?? 0) + 1, text }))
+    const all = entries(list)
+    const text = all.flatMap(entry => {
+      const was = before.current.has(entry.id)
+      if (!isSet(entry)) return was && isFinished(entry) ? `“${entry.title}” ${isReady(entry) ? "is ready" : "failed"}.` : []
+      if (isReady(entry)) return was ? `All parts of “${entry.title}” are ready.` : []
+      const failed = entry.jobs.filter(j => j.state === "failed" && before.current.has(j.id))
+      if (!failed.length) return []
+      return failed.length === 1 ? `“${nameOf(failed[0])}” failed.` : `${failed.length} parts of “${entry.title}” failed.`
+    }).join(" ")
+    before.current = new Set([...list.filter(j => !isFinished(j)), ...all.filter(e => isSet(e) && !isReady(e))].map(e => e.id))
+    if (text) say(text)
   }, [list])
-  return news
+  useEffect(() => {
+    // Not if it was deleted before the reply came.
+    if (list.some(j => j.id === made?.id && !isFinished(j))) say(`Making “${nameOf(made!)}”.`)
+  }, [made])
+  return [news, tellMade] as const
+}
+
+/** Calls onGone when the element is taken off the page and had the focus. */
+function useGone(element: React.RefObject<HTMLElement | null>, onGone: () => void) {
+  useLayoutEffect(() => {
+    const here = element.current!
+    // Runs just before that.
+    return () => { if (here.contains(document.activeElement)) onGone() }
+  }, [])
+}
+
+interface GroupProps {
+  set: JobSet
+  row: (job: Job, onGone: () => void) => React.ReactNode
+  /** Asks whether to delete all of it, or to stop making it. */
+  onAsk: (set: JobSet, button: HTMLElement) => void
+  /** It has gone, and had the focus. */
+  onGone: () => void
+}
+
+/** The parts that were made together, with what can be done to all of them above. */
+function Group({ set, row, onAsk, onGone }: GroupProps) {
+  const { title, count, jobs } = set
+  const group = useRef<HTMLDivElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  useGone(group, onGone)
+  const failed = jobs.filter(j => j.state === "failed").length
+  const what = `all parts of ${title}`
+  const word = isDone(set) ? "Delete" : "Cancel"
+
+  return (
+    <div ref={group}>
+      <div className={styles.row}>
+        <div className={styles.about}>
+          <h3 ref={heading} tabIndex={-1}>{title}</h3>
+          <p className="muted">{jobs.length < count && `${jobs.length} of `}{plural(count, "part")}</p>
+          <p className={styles.state}>
+            {isReady(set)
+              ? bytes(jobs.reduce((sum, j) => sum + (j.file?.bytes ?? 0), 0))
+              : <span>{jobs.filter(isReady).length} of {jobs.length} ready{failed > 0 && <>, <span className="text-bad">{failed} failed</span></>}</span>}
+          </p>
+        </div>
+        <div className={styles.actions}>
+          {isReady(set) && <Download href={setUrl(set.id)} what={what} label="Download all" />}
+          <Action key="remove" className={styles.remove} aria-label={`${word} ${what}`} onClick={e => onAsk(set, e.currentTarget)}>
+            {word} all
+          </Action>
+        </div>
+      </div>
+      <List className={styles.parts}>
+        {jobs.map(job => row(job, () => heading.current ? heading.current.focus({ preventScroll: true }) : onGone()))}
+      </List>
+    </div>
+  )
 }
 
 interface RowProps {
@@ -138,13 +228,16 @@ interface RowProps {
   onPlay: (id: string | undefined) => void
   /** Asks whether to delete it, or to stop making it. */
   onAsk: (job: Job, button: HTMLElement) => void
+  /** This part of a set is made again, and has gone for the new one. */
+  onMadeAgain: (job: Job) => void
   /** It has gone, and had the focus. */
   onGone: () => void
 }
 
-function Row({ job, movedAt, isPlaying, onPlay, onAsk, onGone }: RowProps) {
+function Row({ job, movedAt, isPlaying, onPlay, onAsk, onMadeAgain, onGone }: RowProps) {
   const { jobs, connection, report } = useMedia()
-  const { title, summary, state, startAt, file, preview } = job
+  const { summary, state, startAt, file, preview } = job
+  const [name, part] = [nameOf(job), partOf(job)]
   const row = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const close = useRef<HTMLButtonElement>(null)
@@ -154,11 +247,7 @@ function Row({ job, movedAt, isPlaying, onPlay, onAsk, onGone }: RowProps) {
   // Only a refusal is still true once the service is reached again.
   useEffect(() => setOutcome(now => now?.wrong && !now.isRefusal ? undefined : now), [connection])
 
-  useLayoutEffect(() => {
-    const here = row.current!
-    // Runs just before the row is taken off the page.
-    return () => { if (here.contains(document.activeElement)) onGone() }
-  }, [])
+  useGone(row, onGone)
 
   const act = (what: () => Promise<{ made: string } | void>) => once(async () => {
     if (performance.now() - movedAt.current < DOUBLE_TAP) return false
@@ -177,7 +266,12 @@ function Row({ job, movedAt, isPlaying, onPlay, onAsk, onGone }: RowProps) {
     }
   })
   const makeAgain = () => act(async () => {
-    const again = await api.make(job.request)
+    const again = await api.make(job.request, job.set?.id)
+    if (job.set) {
+      jobs.replace(job.id, again)
+      onMadeAgain(again)
+      return
+    }
     jobs.add(again)
     return { made: again.title }
   })
@@ -192,22 +286,22 @@ function Row({ job, movedAt, isPlaying, onPlay, onAsk, onGone }: RowProps) {
   return (
     <div ref={row} className={styles.row}>
       <div className={styles.about}>
-        <p className="font-medium">{title}</p>
+        <p className="font-medium">{part ? `Part ${part}` : name}</p>
         <p className="muted">{summary}</p>
         {startAt && <p className={styles.start}>Start at {startAt}</p>}
         <State job={job} />
       </div>
       <div className={styles.actions}>
-        {preview && <Action ref={close} aria-label={`${isPlaying ? "Close" : "Play"} ${title}`} onClick={play}>{isPlaying ? "Close" : "Play"}</Action>}
-        {file && <Download href={file.url} what={title} />}
+        {preview && <Action ref={close} aria-label={`${isPlaying ? "Close" : "Play"} ${name}`} onClick={play}>{isPlaying ? "Close" : "Play"}</Action>}
+        {file && <Download href={file.url} what={name} />}
         {state === "failed" && (
-          <Action aria-label={`Make again: ${title}`} aria-disabled={busy || undefined} onClick={() => void makeAgain()}>Make again</Action>
+          <Action aria-label={`Make again: ${name}`} aria-disabled={busy || undefined} onClick={() => void makeAgain()}>Make again</Action>
         )}
         {/* One button whatever it is called, so that it keeps its place and the focus when the video is finished. */}
         <Action
           key="remove"
           className={styles.remove}
-          aria-label={`${word} ${title}`}
+          aria-label={`${word} ${name}`}
           aria-disabled={busy || undefined}
           onClick={(e) => {
             if (busy) return
@@ -220,7 +314,7 @@ function Row({ job, movedAt, isPlaying, onPlay, onAsk, onGone }: RowProps) {
       </div>
       {outcome?.wrong && <Wrong>{outcome.wrong}</Wrong>}
       {state === "failed" && <p role="status" className="text-sm">{outcome?.made && `Making “${outcome.made}”.`}</p>}
-      {preview && isPlaying && <Player ref={video} src={preview} title={title} isPart={job.lane === "long"} close={close} />}
+      {preview && isPlaying && <Player ref={video} src={preview} title={name} isPart={job.lane === "long"} close={close} />}
     </div>
   )
 }
@@ -234,7 +328,7 @@ function State({ job }: { job: Job }) {
     <div className={styles.state}>
       <span>{words}</span>
       {job.progress !== null && (
-        <ProgressBar key={job.state} size="s" label={null} aria-label={`${job.title}: ${words}`} value={job.progress * 100} />
+        <ProgressBar key={job.state} size="s" label={null} aria-label={`${nameOf(job)}: ${words}`} value={job.progress * 100} />
       )}
     </div>
   )

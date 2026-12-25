@@ -29,10 +29,14 @@ export interface JobsState {
   /** Newest first. */
   list: Job[]
   cleared: Cleared[]
-  /** Puts a new job on top. One the list has had already is left as the list has it, or gone. */
-  add(job: Job): void
+  /** Puts a new job on top, or all of a new set. What the list has had already is left as the list has it, or gone. */
+  add(...jobs: Job[]): void
+  /** The same for a new job in the place of a failed one, whose id is given, in a set. Not if the set is gone. */
+  replace(id: string, job: Job): void
   /** Deletes a finished job, and stops any other. Rejects if it couldn't. */
   remove(id: string): Promise<void>
+  /** The same for all there is of a set. */
+  removeSet(id: string): Promise<void>
   /** Asks for the list now, unless that is being done. */
   refresh(): void
 }
@@ -201,22 +205,32 @@ export function MediaShell({ current, children }: { current: (typeof TABS)[numbe
     }
   }, [asks, pause, connect])
 
-  const jobActions = useMemo(() => ({
-    add(job: Job) {
-      // The reply came late: the list has shown this job since, and may know that it was deleted.
-      if (known.current.has(job.id)) return
-      known.current.add(job.id)
-      change(jobs => jobs.some(j => j.id === job.id) ? jobs : [job, ...jobs])
-    },
-    async remove(id: string) {
-      await api.remove(id).catch((e: unknown) => {
-        // Gone already is as good.
-        if (!isRefusal(e) || e.code !== "not_found") throw e
-      })
-      change(jobs => jobs.filter(j => j.id !== id))
-    },
-    refresh: () => void connect(),
-  }), [change, connect])
+  const jobActions = useMemo(() => {
+    /** Changes the list for new jobs, unless it has one of them. */
+    const take = (added: Job[], make: (list: Job[]) => Job[]) => {
+      const ids = added.map(j => j.id)
+      // The reply came late: the list has shown these since, and may know of some that they were deleted.
+      if (ids.some(id => known.current.has(id))) return
+      for (const id of ids) known.current.add(id)
+      change(jobs => jobs.some(j => ids.includes(j.id)) ? jobs : make(jobs))
+    }
+    // Gone already is as good.
+    const unlessGone = (e: unknown) => { if (!isRefusal(e) || e.code !== "not_found") throw e }
+    return {
+      add: (...added: Job[]) => take(added, jobs => [...added, ...jobs]),
+      replace: (id: string, job: Job) =>
+        take([job], jobs => jobs.some(j => j.set?.id === job.set?.id) ? [job, ...jobs.filter(j => j.id !== id)] : jobs),
+      async remove(id: string) {
+        await api.remove(id).catch(unlessGone)
+        change(jobs => jobs.filter(j => j.id !== id))
+      },
+      async removeSet(id: string) {
+        await api.removeSet(id).catch(unlessGone)
+        change(jobs => jobs.filter(j => j.set?.id !== id))
+      },
+      refresh: () => void connect(),
+    }
+  }, [change, connect])
 
   const media = useMemo<Media | null>(
     () => options ? { options, report, signedOut, connection, jobs: { list, cleared, ...jobActions } } : null,

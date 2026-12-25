@@ -29,6 +29,7 @@ function job(title: string, state: JobState, change: Partial<Job> = {}): Job {
     file: ready ? { name: `${id}.mxf`, bytes: 135e6, url: `/media/api/v1/jobs/${id}/file` } : null,
     preview: ready ? `/media/api/v1/jobs/${id}/preview` : null,
     error: state === "failed" ? { code: "failed", message: "The disk was full." } : null,
+    set: null,
     request: { kind: "ident", details: { name: title, tracks: 8 }, output: evs },
     ...change,
   }
@@ -597,6 +598,291 @@ describe("Make again", () => {
     await open([job("Red", "failed")])
     await press("Make again: Red")
     expect(row("Red").getByRole("alert").textContent).toBe("Six videos are already waiting.")
+  })
+})
+
+describe("a set", () => {
+  /** A part of a set of three. Its id is p and its number. */
+  const part = (n: number, state: JobState, change: Partial<Job> = {}, title = "Show") =>
+    job(title, state, {
+      id: `p${n}`, kind: "clock", summary: "1080 50i, XDCAM HD422, 30 seconds", set: { id: "s", count: 3 },
+      request: { kind: "clock", details: { title, part: `${n} of 3` }, output: evs }, ...change,
+    })
+  /** The three of them, newest first as the service has them. */
+  const three = (...states: JobState[]) => states.map((state, i) => part(i + 1, state)).reverse()
+  const group = () => within(screen.getByRole("heading", { name: "Show", level: 3 }).closest<HTMLElement>("[role=listitem]")!)
+  const partTitles = () => within(group().getByRole("list")).getAllByRole("listitem").map((r) => r.querySelector("p")!.textContent)
+  const all = () => screen.queryByRole("link", { name: "Download all parts of Show" })
+  const deletedSets = () => service.fetch.mock.calls.filter(([url, init]) => init?.method === "DELETE" && url.includes("/sets/")).map(([url]) => url)
+
+  it("is one group at the place of its newest, part 1 first", async () => {
+    const [third, second, first] = three("waiting", "waiting", "waiting")
+    await open([job("New", "ready"), third, job("Between", "ready"), second, first, job("Old", "ready")])
+    const outer = [...list().getAllByRole("list")[0].children].map((e) => e.querySelector("h3, p")!.textContent)
+    expect(outer).toEqual(["New", "Show", "Between", "Old"])
+    expect(group().getByText("3 parts")).toBeTruthy()
+    expect(partTitles()).toEqual(["Part 1 of 3", "Part 2 of 3", "Part 3 of 3"])
+  })
+
+  it("has ten parts in the order of their numbers", async () => {
+    await open([10, 9, 2, 1].map((n) => part(n, "ready")))
+    expect(partTitles().map((t) => t!.split(" ")[1])).toEqual(["1", "2", "9", "10"])
+  })
+
+  it("has in each row what a video on its own has", async () => {
+    await open(three("ready", "drawing", "failed"))
+    expect(row("Part 1 of 3").getByText("135 MB")).toBeTruthy()
+    expect(row("Part 2 of 3").getByRole("progressbar", { name: "Show, part 2 of 3: Drawing" })).toBeTruthy()
+    expect(row("Part 3 of 3").getByText("The disk was full.")).toBeTruthy()
+    const controls = [...group().getByRole("list").querySelectorAll("button, a")].map((c) => c.getAttribute("aria-label"))
+    expect(controls).toEqual([
+      "Play Show, part 1 of 3", "Download Show, part 1 of 3", "Delete Show, part 1 of 3",
+      "Cancel Show, part 2 of 3",
+      "Make again: Show, part 3 of 3", "Delete Show, part 3 of 3",
+    ])
+  })
+
+  it.each<[JobState[], string]>([
+    [["waiting", "waiting", "waiting"], "0 of 3 ready"],
+    [["ready", "drawing", "waiting"], "1 of 3 ready"],
+    [["ready", "failed", "ready"], "2 of 3 ready, 1 failed"],
+  ])("says how far it is: %j", async (states, line) => {
+    await open(three(...states))
+    expect(group().getByText((_, e) => e!.tagName === "P" && e!.textContent === line)).toBeTruthy()
+    expect(all()).toBeNull()
+  })
+
+  it("can be downloaded as one once every part is ready, by a plain link", async () => {
+    await open(three("ready", "ready", "writing"))
+    has(three("ready", "ready", "ready"))
+    await wait(1000)
+    expect([all()!.getAttribute("href"), all()!.textContent]).toEqual(["/media/api/v1/sets/s/file", "Download all"])
+    expect(group().queryByText(/of 3 ready/)).toBeNull()
+    expect(group().getByText("405 MB")).toBeTruthy()
+  })
+
+  it("carries on with the parts that are left, down to one", async () => {
+    canRemove("p1", "p2")
+    await open(three("waiting", "ready", "ready"))
+    await press("Cancel Show, part 1 of 3")
+    expect(partTitles()).toEqual(["Part 2 of 3", "Part 3 of 3"])
+    expect(group().getByText("2 of 3 parts")).toBeTruthy()
+    expect(all()).toBeTruthy()
+    await wait(500)
+    await press("Delete Show, part 2 of 3")
+    expect(within(question()!).getByRole("heading").textContent).toBe("Delete “Show, part 2 of 3”?")
+    await wait(500)
+    await answer("Delete")
+    expect(partTitles()).toEqual(["Part 3 of 3"])
+    expect(group().getByText("1 of 3 parts")).toBeTruthy()
+    expect(all()).toBeTruthy()
+    await wait(0)
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Show" }))
+    // The last one takes its set with it.
+    canRemove("p3")
+    await wait(500)
+    await press("Delete Show, part 3 of 3")
+    await wait(500)
+    await answer("Delete")
+    await wait(0)
+    expect(document.activeElement).toBe(heading())
+  })
+
+  describe("deleting all of it", () => {
+    beforeEach(() => { service.replies["DELETE /sets/s"] = () => new Response(null, { status: 204 }) })
+
+    it.each<[string, JobState[], string, string, string, string, string | null]>([
+      ["finished", ["ready", "failed", "ready"], "Delete", "Delete all parts of “Show”?", "Cancel", "Delete all", null],
+      ["waiting", ["waiting", "waiting", "waiting"], "Cancel", "Stop making all parts of “Show”?", "Carry on", "Stop all", null],
+      ["part-way", ["ready", "drawing", "waiting"], "Cancel", "Stop making all parts of “Show”?", "Carry on", "Stop all", "The parts that are ready are deleted too."],
+    ])("asks first: %s", async (_, states, word, title, no, yes, more) => {
+      await open([...three(...states), job("Old", "ready")])
+      const name = `${word} all parts of Show`
+      expect(button(name).textContent).toBe(`${word} all`)
+      button(name).focus()
+      await press(name)
+      expect(within(question()!).getByRole("heading").textContent).toBe(title)
+      expect(within(question()!).queryByText("The parts that are ready are deleted too.")?.textContent ?? null).toBe(more)
+      // The second tap of the one that asked.
+      await wait(499)
+      await answer(yes)
+      expect(deletedSets()).toEqual([])
+      await press(name)
+      await wait(500)
+      await answer(no)
+      await wait(0)
+      expect(document.activeElement).toBe(button(name))
+      await press(name)
+      await wait(500)
+      await answer(yes)
+      expect(deletedSets()).toEqual(["/media/api/v1/sets/s"])
+      expect(titles()).toEqual(["Old"])
+      await wait(0)
+      expect(document.activeElement).toBe(heading())
+    })
+
+    it("doesn't ask again by itself once the question has gone: whether to stop", async () => {
+      service.replies["POST /jobs"] = part(2, "waiting", { id: "new" })
+      await open(three("ready", "failed", "drawing"))
+      await press("Cancel all parts of Show")
+      expect(question()).toBeTruthy()
+      has(three("ready", "failed", "ready"))
+      await wait(1000)
+      expect(question()).toBeNull()
+      await press("Make again: Show, part 2 of 3")
+      expect(row("Part 2 of 3").getByText("Next up")).toBeTruthy()
+      expect(question()).toBeNull()
+      await press("Cancel all parts of Show")
+      expect(question()).toBeTruthy()
+    })
+
+    it("doesn't ask again by itself once the question has gone: whether to delete", async () => {
+      await open([job("Red", "drawing"), ...three("ready", "failed", "ready")])
+      await press("Delete all parts of Show")
+      expect(question()).toBeTruthy()
+      // Made again in another tab.
+      has([job("Red", "drawing"), ...three("ready", "drawing", "ready")])
+      await wait(1000)
+      expect(question()).toBeNull()
+      has([job("Red", "drawing"), ...three("ready", "ready", "ready")])
+      await wait(1000)
+      expect(button("Delete all parts of Show")).toBeTruthy()
+      expect(question()).toBeNull()
+    })
+
+    it("takes no other video out for a double tap", async () => {
+      canRemove("Red")
+      await open([...three("ready", "ready", "ready"), job("Red", "waiting")])
+      await press("Delete all parts of Show")
+      await wait(500)
+      await answer("Delete all")
+      await wait(499)
+      await press("Cancel Red")
+      expect(removed()).toEqual(["s"])
+    })
+
+    it("doesn't delete a set that was finished while it asked whether to stop", async () => {
+      await open(three("ready", "ready", "drawing"))
+      await press("Cancel all parts of Show")
+      has(three("ready", "ready", "ready"))
+      await wait(1000)
+      expect(question()).toBeNull()
+      expect(button("Delete all parts of Show")).toBeTruthy()
+    })
+
+    it("says why it couldn't", async () => {
+      service.replies["DELETE /sets/s"] = refuses("Not now.", { code: "busy", status: 409 })
+      await open(three("ready", "ready", "ready"))
+      await press("Delete all parts of Show")
+      await wait(500)
+      await answer("Delete all")
+      expect(within(question()!).getByRole("alert").textContent).toBe("Not now.")
+      await answer("Cancel")
+      expect(partTitles()).toHaveLength(3)
+    })
+  })
+
+  describe("making a failed part again", () => {
+    it("puts it back in the set, once for a double tap", async () => {
+      const jobs = three("ready", "failed", "ready")
+      service.replies["POST /jobs"] = part(2, "waiting", { id: "new" })
+      await open([job("Blue", "ready"), ...jobs])
+      button("Make again: Show, part 2 of 3").focus()
+      act(() => { for (const _ of [1, 2]) button("Make again: Show, part 2 of 3").click() })
+      await settled()
+      expect(service.sent("/jobs")).toEqual([{ ...jobs[1].request, set: "s" }])
+      expect(partTitles()).toEqual(["Part 1 of 3", "Part 2 of 3", "Part 3 of 3"])
+      expect(row("Part 2 of 3").getByText("Next up")).toBeTruthy()
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Show" }))
+      expect(news()).toBe("Making “Show, part 2 of 3”.")
+      // What is under the finger now isn't pressed by the second tap.
+      await press("Cancel Show, part 2 of 3")
+      expect(removed()).toEqual([])
+    })
+
+    it("doesn't bring back a set that was deleted before the reply", async () => {
+      let reply!: (r: Response) => void
+      service.replies["POST /jobs"] = () => new Promise<Response>((resolve) => { reply = resolve })
+      service.replies["DELETE /sets/s"] = () => new Response(null, { status: 204 })
+      await open(three("ready", "failed", "ready"))
+      await press("Make again: Show, part 2 of 3")
+      await press("Delete all parts of Show")
+      await wait(500)
+      await answer("Delete all")
+      reply(Response.json(part(2, "waiting", { id: "new" })))
+      await settled()
+      expect(list().getByText("Nothing here yet.")).toBeTruthy()
+      expect(news()).toBe("")
+    })
+
+    it("is heard too when the list had it before the reply", async () => {
+      let reply!: (r: Response) => void
+      service.replies["POST /jobs"] = () => new Promise<Response>((resolve) => { reply = resolve })
+      await open([job("Red", "drawing"), ...three("ready", "failed", "ready")])
+      await press("Make again: Show, part 2 of 3")
+      const again = part(2, "waiting", { id: "new" })
+      has([again, job("Red", "drawing"), part(3, "ready"), part(1, "ready")])
+      await wait(1000)
+      reply(Response.json(again))
+      await settled()
+      expect(news()).toBe("Making “Show, part 2 of 3”.")
+    })
+
+    it("says why it couldn't", async () => {
+      service.replies["POST /jobs"] = refuses("Six videos are already waiting.", { code: "queue_full", status: 429 })
+      await open(three("ready", "failed", "ready"))
+      await press("Make again: Show, part 2 of 3")
+      expect(row("Part 2 of 3").getByRole("alert").textContent).toBe("Six videos are already waiting.")
+    })
+  })
+
+  it("keeps the focus in the group when a part goes, and moves it on when the group does", async () => {
+    await open(three("ready", "drawing", "ready"))
+    button("Delete Show, part 1 of 3").focus()
+    has([part(3, "ready"), part(2, "drawing")])
+    await wait(1000)
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Show" }))
+    button("Delete Show, part 3 of 3").focus()
+    has([])
+    await wait(1000)
+    expect(document.activeElement).toBe(heading())
+  })
+
+  describe("to a screen reader", () => {
+    it("is ready once, and not part by part", async () => {
+      await open(three("drawing", "waiting", "waiting"))
+      has(three("ready", "drawing", "waiting"))
+      await wait(1000)
+      expect(news()).toBe("")
+      has(three("ready", "ready", "drawing"))
+      await wait(1000)
+      expect(news()).toBe("")
+      has(three("ready", "ready", "ready"))
+      await wait(1000)
+      expect(news()).toBe("All parts of “Show” are ready.")
+    })
+
+    it("has failed parts, and is ready once they are gone or made again", async () => {
+      canRemove("p2")
+      await open(three("ready", "drawing", "waiting"))
+      has(three("ready", "failed", "drawing"))
+      await wait(1000)
+      expect(news()).toBe("“Show, part 2 of 3” failed.")
+      has(three("ready", "failed", "ready"))
+      await wait(1000)
+      expect(news()).toBe("“Show, part 2 of 3” failed.")
+      await press("Delete Show, part 2 of 3")
+      await wait(500)
+      await answer("Delete")
+      expect(news()).toBe("All parts of “Show” are ready.")
+    })
+
+    it("says it once when several parts fail together", async () => {
+      await open(three("ready", "drawing", "waiting"))
+      has(three("ready", "failed", "failed"))
+      await wait(1000)
+      expect(news()).toBe("2 parts of “Show” failed.")
+    })
   })
 })
 

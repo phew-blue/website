@@ -132,9 +132,27 @@ describe("what is remembered", () => {
   })
 })
 
+describe("the name", () => {
+  it("is A to begin with, so there is something to see, hear and make", async () => {
+    await open()
+    expect(box("Name").value).toBe("A")
+    expect((await make()).details).toMatchObject({ name: "A" })
+  })
+
+  it("can be emptied, and is A again the next time", async () => {
+    await open()
+    type("Name", "")
+    expect(box("Name").value).toBe("")
+    cleanup()
+    await open()
+    expect(box("Name").value).toBe("A")
+  })
+})
+
 describe("a problem", () => {
   it("is shown at its field, which gets the focus, and goes once it is put right", async () => {
     await open()
+    type("Name", "")
     expect(await make()).toBeUndefined()
     const field = box("Name").closest<HTMLElement>("[data-field]")!
     expect(within(field).getByRole("alert").textContent).toBe("Type a name first.")
@@ -149,6 +167,7 @@ describe("a problem", () => {
 
   it("is shown there by Play with sound too", async () => {
     await open()
+    type("Name", "")
     fireEvent.click(screen.getByRole("button", { name: "Play with sound" }))
     expect(within(box("Name").closest<HTMLElement>("[data-field]")!).getByRole("alert").textContent).toBe("Type a name first.")
     expect(document.activeElement).toBe(box("Name"))
