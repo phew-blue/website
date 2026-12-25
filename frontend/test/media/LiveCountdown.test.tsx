@@ -190,7 +190,7 @@ describe("the buttons", () => {
   it("come with a tap even if that never gets past the page itself", async () => {
     // An iPhone sends a click only to what listens for it below the body.
     await open()
-    document.body.addEventListener("click", (e) => e.stopPropagation(), { once: true })
+    document.querySelector("main")!.parentElement!.addEventListener("click", (e) => e.stopPropagation(), { once: true })
     fireEvent.click(picture())
     expect(shown()).toBe(true)
   })
@@ -377,17 +377,53 @@ describe("keeping the screen on", () => {
     expect(held()).toBe(1)
   })
 
-  it("isn't asked for over and over when it is taken back at once", async () => {
+  it("is asked for about once a second when it is taken back at once, and only while the page is seen", async () => {
     request.mockImplementation(async () => {
       const lock = await give()
       setTimeout(() => void lock.release(), 0)
       return lock
     })
     await open()
-    await wait(500)
+    await wait(999)
     expect(request).toHaveBeenCalledTimes(1)
-    await tap()
+    for (let i = 0; i < 10; i++) await wait(1000)
+    expect(request.mock.calls.length).toBeGreaterThan(8)
+    expect(request.mock.calls.length).toBeLessThan(12)
+    browser.hide(true)
+    const before = request.mock.calls.length
+    for (let i = 0; i < 10; i++) await wait(1000)
+    expect(request).toHaveBeenCalledTimes(before)
+  })
+
+  it("is kept on by itself when it was taken back at once only the first time", async () => {
+    await open()
+    await wait(200)
+    await act(() => locks[0].release())
+    expect(request).toHaveBeenCalledTimes(1)
+    await wait(799)
+    expect(request).toHaveBeenCalledTimes(1)
+    await wait(1)
+    expect([request.mock.calls.length, held()]).toEqual([2, 1])
+    for (let i = 0; i < 10; i++) await wait(1000)
     expect(request).toHaveBeenCalledTimes(2)
+  })
+
+  it("isn't asked for again after leaving within that second", async () => {
+    await open()
+    await act(() => locks[0].release())
+    cleanup()
+    expect(vi.getTimerCount()).toBe(0)
+    await wait(2000)
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it("is asked for on the return even if the browser hasn't told yet that it was let go", async () => {
+    await open()
+    browser.hide(true)
+    locks[0].released = true
+    browser.hide(false)
+    await wait(0)
+    expect(held()).toBe(1)
   })
 
   it("is never asked for twice at once, but once more after a tap in the meantime", async () => {

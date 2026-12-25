@@ -88,10 +88,10 @@ function isKnown(o: Output, options: Options): boolean {
 /**
  * The nearest settings that can be made. The size is the last to change, then
  * the rate, then the codec; a new rate has the same timecode frames if one
- * does. Another codec is never of lower quality while one
- * as good exists; then it keeps the file type, then it is the nearest in
- * quality, then of the same group, then the first listed. Settings it doesn't
- * know become the first preset's, all but the timecode.
+ * does. Another codec is never of lower quality while one as good exists; then
+ * it keeps the file type, then it is the nearest in quality, then of the same
+ * group, then the first listed. Settings it doesn't know become the first
+ * preset's, all but the timecode.
  */
 export function settle(o: Output, options: Options, need: Need): Output {
   const start = isKnown(o, options) ? o : { ...options.presets[0].output, ...(o.tc && { tc: o.tc }) }

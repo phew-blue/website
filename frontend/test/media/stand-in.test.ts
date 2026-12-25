@@ -229,7 +229,7 @@ describe("making a video", () => {
     expect(reply.status).toBe(202)
     expect(reply.headers.get("cache-control")).toBe("private, no-store")
     const first = await reply.json()
-    expect(first).toStrictEqual({ ...unfinished, state: "waiting", position: 0, progress: null })
+    expect(first).toStrictEqual({ ...unfinished, state: "waiting", position: 1, progress: null })
 
     const seen: string[] = ["waiting"]
     for (let i = 0; i < 24; i++) {
@@ -238,7 +238,7 @@ describe("making a video", () => {
       if (now.state !== seen.at(-1)) seen.push(now.state)
       if (now.state === "ready") break
       const counts = ["drawing", "writing", "preview"].includes(now.state)
-      expect(now).toStrictEqual({ ...unfinished, state: text, position: 0, progress: counts ? number : null })
+      expect(now).toStrictEqual({ ...unfinished, state: text, position: now.state === "waiting" ? 1 : 0, progress: counts ? number : null })
       if (counts) {
         expect(now.progress).toBeGreaterThanOrEqual(0)
         expect(now.progress).toBeLessThanOrEqual(1)
@@ -292,6 +292,10 @@ describe("making a video", () => {
       const { lane, state, position } = await job(id)
       return [lane, state, position]
     }))
+    // The first in line has 1, also before anything is being made.
+    expect(await all()).toEqual([
+      ["short", "waiting", 1], ["short", "waiting", 2], ["short", "waiting", 3], ["long", "waiting", 1], ["long", "waiting", 2],
+    ])
     pass(2)
     expect(await all()).toEqual([
       ["short", "sound", 0], ["short", "waiting", 1], ["short", "waiting", 2], ["long", "sound", 0], ["long", "waiting", 1],

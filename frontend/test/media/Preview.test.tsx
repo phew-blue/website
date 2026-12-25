@@ -67,9 +67,28 @@ describe("the picture", () => {
     change(ident({ name: "Blue" }))
     expect(browser.clip.prepare).toHaveBeenCalledTimes(2)
     expect(browser.clip.prepare).toHaveBeenLastCalledWith(ident({ name: "Blue" }))
+  })
+
+  it("starts from the first frame again after a change, with the old picture there until then", async () => {
+    const { change } = await open()
+    await browser.load()
+    browser.tick(1000)
+    browser.tick(3000)
+    const frame = browser.frame()
     browser.clip.show.mockClear()
-    browser.tick(1000 + 4040)
-    expect(shown()).toEqual([1])
+    for (const [name, at] of [["Blu", 3020], ["Blue", 3100]] as const) {
+      change(ident({ name }))
+      // The very next frame draws it, over what is there.
+      expect(browser.frame()).toBe(frame)
+      browser.tick(at)
+    }
+    browser.tick(3140)
+    expect(shown()).toEqual([0, 0, 1])
+    // Only a change does that, not a rest.
+    browser.onScreen(false)
+    browser.onScreen(true)
+    browser.tick(3300)
+    expect(shown().at(-1)).toBe(5)
   })
 
   it("isn't prepared again for the same request", async () => {

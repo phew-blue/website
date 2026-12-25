@@ -73,7 +73,11 @@ export function MakeVideo({ request, check, onProblem }: Props) {
     // key stands for the request, and for what check says of it.
   }, [key, connection, deleted, signedOut, report])
 
+  const { estimate, refusal } = answer?.key === key ? answer : {}
+  const isFull = estimate?.fits === false
+
   const make = () => once(async () => {
+    if (isFull) return false
     const problem = check()
     if (problem) {
       goToProblem(problem, onProblem)
@@ -98,7 +102,6 @@ export function MakeVideo({ request, check, onProblem }: Props) {
     }
   })
 
-  const { estimate, refusal } = answer?.key === key ? answer : {}
   const result = outcome?.key === key ? outcome : undefined
   const isMaking = jobs.list.some(j => j.id === result?.made?.id && !isFinished(j))
   return (
@@ -115,8 +118,7 @@ export function MakeVideo({ request, check, onProblem }: Props) {
         className="w-full"
         aria-describedby={about}
         // Not disabled, which would drop the focus.
-        aria-disabled={sending || undefined}
-        disabled={estimate?.fits === false}
+        aria-disabled={sending || isFull || undefined}
         onClick={() => void make()}
       >
         {sending ? "Sending…" : "Make video"}

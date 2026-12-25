@@ -57,6 +57,11 @@ const wait = async (ms: number) => {
   await settled()
 }
 const button = () => screen.getByRole<HTMLButtonElement>("button", { name: /^(Make video|Sending…)$/ })
+/** Marked as off, but not disabled, which would drop the focus. */
+const isOff = () => {
+  expect(button().disabled).toBe(false)
+  return button().getAttribute("aria-disabled") === "true"
+}
 const make = async () => {
   fireEvent.click(button())
   await settled()
@@ -118,17 +123,24 @@ describe("the estimate", () => {
     await open()
     await wait(400)
     expect(screen.getByText(line)).toBeTruthy()
-    expect(button().disabled).toBe(false)
+    expect(isOff()).toBe(false)
   })
 
   it("holds the button back while there is no room", async () => {
     service.replies["POST /estimate"] = estimate({ fits: false })
     const change = await open()
+    button().focus()
     await wait(400)
     expect(screen.getByRole("alert").textContent).toBe("There isn't room for this file.")
-    expect(button().disabled).toBe(true)
+    expect(isOff()).toBe(true)
+    // It had the focus when the answer came, and keeps it.
+    expect(document.activeElement).toBe(button())
+    await make()
+    expect(service.sent("/jobs")).toEqual([])
     change(ident("Smaller"))
-    expect(button().disabled).toBe(false)
+    expect(isOff()).toBe(false)
+    await make()
+    expect(service.sent("/jobs")).toHaveLength(1)
   })
 
   it("is asked for again after a video is deleted, here or elsewhere", async () => {
@@ -140,11 +152,11 @@ describe("the estimate", () => {
     await wait(400)
     await act(() => jobs.remove("a"))
     // Until there is an answer, there still isn't room.
-    expect(button().disabled).toBe(true)
+    expect(isOff()).toBe(true)
     service.replies["POST /estimate"] = estimate()
     await wait(400)
     expect(screen.getByText(/^About 135 MB/)).toBeTruthy()
-    expect(button().disabled).toBe(false)
+    expect(isOff()).toBe(false)
 
     service.replies["GET /jobs"] = { jobs: [], cleared: [] }
     act(() => jobs.refresh())
@@ -286,7 +298,7 @@ describe("making it", () => {
     await make()
     expect(screen.getByRole("alert").textContent).toBe(message)
     expect(problem).toBeNull()
-    expect(button().disabled).toBe(false)
+    expect(isOff()).toBe(false)
     change(ident("Other"))
     expect(screen.queryByText(message)).toBeNull()
   })

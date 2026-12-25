@@ -12,8 +12,8 @@ import { useDrawing } from "./useClip"
 const SETUP = "/media/countdown/"
 /** How long the buttons stay after a tap, a key or a move of the mouse, in milliseconds. */
 const STAY = 3000
-/** A lock that the system takes back sooner than this, in milliseconds, isn't asked for again by itself. */
-const BRIEF = 1000
+/** The system may take a lock back at once, each time. It is asked for no more often than this by itself, in milliseconds. */
+const PAUSE = 1000
 
 /**
  * The countdown that was started last, as large as the screen allows. It may
@@ -128,9 +128,10 @@ function useAwake(stage: React.RefObject<HTMLElement | null>, tell: (needsTap: b
     let again = false
     let isStart = true
     let gone = false
+    let later: ReturnType<typeof setTimeout> | undefined
 
     const ask = async () => {
-      if (gone || lock || document.visibilityState !== "visible") return
+      if (gone || (lock && !lock.released) || document.visibilityState !== "visible") return
       if (isAsking) {
         again = true
         return
@@ -155,15 +156,18 @@ function useAwake(stage: React.RefObject<HTMLElement | null>, tell: (needsTap: b
     const keep = (got: WakeLockSentinel) => {
       isStart = false
       tell(false)
-      if (got.released) return
       lock = got
       const since = performance.now()
       // The system takes it back when the page is hidden, and may at any time.
-      got.addEventListener("release", () => {
-        if (lock !== got) return
-        lock = undefined
-        if (performance.now() - since >= BRIEF) void ask()
-      })
+      const lost = () => {
+        if (gone || lock !== got) return
+        clearTimeout(later)
+        const wait = since + PAUSE - performance.now()
+        if (wait > 0) later = setTimeout(ask, wait)
+        else void ask()
+      }
+      if (got.released) lost()
+      else got.addEventListener("release", lost)
     }
     const press = () => {
       isStart = false
@@ -177,6 +181,7 @@ function useAwake(stage: React.RefObject<HTMLElement | null>, tell: (needsTap: b
     document.addEventListener("visibilitychange", ask)
     return () => {
       gone = true
+      clearTimeout(later)
       place.removeEventListener("click", press)
       window.removeEventListener("keydown", press)
       document.removeEventListener("visibilitychange", ask)

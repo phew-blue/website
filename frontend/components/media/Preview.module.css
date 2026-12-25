@@ -2,11 +2,16 @@
  * On a phone the preview stays under the header while the form scrolls: small
  * enough that a field and its keyboard still fit below it.
  */
-.preview {
+:global(html):has(.preview) {
   --header: 61px;
-  --row: 8rem;
+  /* All that is left beside the sound's 8.75rem, the gap and a phone's gutters. */
+  --picture: min(20rem, 50svh, 100vw - 11.5rem);
+  /* The picture with its padding and the line below, but at least as high as the message that it didn't load. */
+  --row: max(8rem, var(--picture) * 9 / 16 + 1.5rem + 1px);
+}
+.preview {
   position: sticky; top: var(--header); z-index: 10;
-  display: grid; grid-template-columns: minmax(0, min(20rem, 50svh)) minmax(8.75rem, 1fr); gap: 0.75rem; align-items: start;
+  display: grid; grid-template-columns: minmax(0, var(--picture)) minmax(8.75rem, 1fr); gap: 0.75rem; align-items: start;
   min-height: var(--row);
   margin: -0.75rem calc(-1 * var(--gutter)) 0; padding: 0.75rem var(--gutter);
   background: var(--bg); border-bottom: 1px solid var(--border);
@@ -22,7 +27,7 @@
   /* Room for the message and its button, however narrow the phone. */
   .picture:has(button) { aspect-ratio: auto; min-height: 6.5rem; }
   /* Whatever gets the focus is scrolled clear of the header and the preview. */
-  :global(html):has(.preview) { scroll-padding-top: calc(61px + 9rem); }
+  :global(html):has(.preview) { scroll-padding-top: calc(var(--header) + var(--row) + 1rem); }
 }
 @media (min-width: 900px) {
   .preview { top: calc(var(--header) + 1.5rem); z-index: auto; display: block; align-self: start; min-height: 0; margin: 0; padding: 0; border: 0; }

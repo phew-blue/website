@@ -219,6 +219,12 @@ class Jobs {
     }
   }
 
+  /** How many are ahead of a waiting job in its lane. The one being made counts, and as one even before it has begun. */
+  #ahead(job) {
+    const lane = this.#unfinished(job.lane)
+    return lane.indexOf(job) + (lane[0].startedAt === null ? 1 : 0)
+  }
+
   /** A job as the API gives it. */
   #show(job) {
     const { id, request, title, lane, bytes, createdAt, finishedAt, interrupted } = job
@@ -232,7 +238,7 @@ class Jobs {
       summary: summaryOf(request),
       lane,
       state,
-      position: state === "waiting" ? this.#unfinished(lane).indexOf(job) : 0,
+      position: state === "waiting" ? this.#ahead(job) : 0,
       progress,
       createdAt: date(createdAt),
       finishedAt: finishedAt === null ? null : date(finishedAt),
