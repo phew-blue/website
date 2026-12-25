@@ -67,28 +67,22 @@ describe("the picture", () => {
     change(ident({ name: "Blue" }))
     expect(browser.clip.prepare).toHaveBeenCalledTimes(2)
     expect(browser.clip.prepare).toHaveBeenLastCalledWith(ident({ name: "Blue" }))
+    browser.clip.show.mockClear()
+    browser.tick(1000 + 4040)
+    expect(shown()).toEqual([1])
   })
 
-  it("starts from the first frame again after a change, with the old picture there until then", async () => {
+  // A clock can begin with 20 seconds of bars and tone. Starting again at each key would never reach its title.
+  it("carries on from where it is while someone types", async () => {
     const { change } = await open()
     await browser.load()
     browser.tick(1000)
     browser.tick(3000)
-    const frame = browser.frame()
-    browser.clip.show.mockClear()
-    for (const [name, at] of [["Blu", 3020], ["Blue", 3100]] as const) {
+    for (const [name, at] of [["B", 3040], ["Bl", 3080], ["Blu", 3120]] as const) {
       change(ident({ name }))
-      // The very next frame draws it, over what is there.
-      expect(browser.frame()).toBe(frame)
       browser.tick(at)
     }
-    browser.tick(3140)
-    expect(shown()).toEqual([0, 0, 1])
-    // Only a change does that, not a rest.
-    browser.onScreen(false)
-    browser.onScreen(true)
-    browser.tick(3300)
-    expect(shown().at(-1)).toBe(5)
+    expect(shown()).toEqual([0, 50, 51, 52, 53])
   })
 
   it("isn't prepared again for the same request", async () => {

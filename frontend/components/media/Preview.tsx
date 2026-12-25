@@ -28,15 +28,10 @@ export function Preview({ request, sound, onProblem }: Props) {
   const still = useStill()
   const [prepared, setPrepared] = useState<Prepared>()
 
-  /** When its first frame was drawn. */
-  const started = useRef<number>(undefined)
-
   // An ident is as long as its voice, which only the sound itself knows.
   const soundSeconds = request.kind === "ident" ? seconds : undefined
   useEffect(() => {
     if (!clip) return
-    // From its first frame. The old picture stays until that is drawn.
-    started.current = undefined
     try {
       setPrepared(clip.prepare({ ...request, ...(soundSeconds && { soundSeconds }) }))
     } catch {
@@ -45,6 +40,7 @@ export function Preview({ request, sound, onProblem }: Props) {
   }, [clip, key, soundSeconds])
 
   const heard = seconds !== undefined
+  const started = useRef<number>(undefined)
   useEffect(() => {
     if (!clip || !prepared || "error" in prepared || !visible) return
     const { frames, fps } = prepared
