@@ -36,6 +36,7 @@ export function ClockForm() {
   const [output, setOutput] = useOutput("clock")
   const { request, problem, onProblem, check } = useRequest("clock", form, output)
   const [shortest, longest] = options.limits.clockSeconds
+  const [shortestBars, longestBars] = options.limits.barsSeconds
 
   return (
     <div className={styles.layout}>
@@ -54,11 +55,24 @@ export function ClockForm() {
           <Field name="details.bars" problem={problem}>
             <Checkbox
               className="min-h-tap items-center"
-              label="Start with 20 seconds of bars and tone"
+              label="Start with bars and tone"
               checked={form.bars}
               onChange={(bars) => change({ bars })}
             />
           </Field>
+          {form.bars && (
+            <div className="my-s3">
+              <Field name="details.barsSeconds">
+                <NumberText
+                  label="Length of the bars"
+                  suffix={`seconds, ${shortestBars} to ${longestBars}`}
+                  value={String(form.barsSeconds)}
+                  onChange={(barsSeconds) => change({ barsSeconds })}
+                  error={messageAt(problem, "details.barsSeconds")}
+                />
+              </Field>
+            </div>
+          )}
           <Field name="details.flash" problem={problem}>
             <Checkbox
               className="min-h-tap items-center"

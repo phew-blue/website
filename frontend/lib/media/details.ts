@@ -20,6 +20,7 @@ export interface Forms {
   clock: {
     seconds: number | string
     bars: boolean
+    barsSeconds: number | string
     flash: boolean
     id: string
     title: string
@@ -44,6 +45,7 @@ const DEFAULTS: Forms = {
   clock: {
     seconds: 30,
     bars: false,
+    barsSeconds: 20, // what broadcasters ask for
     flash: true,
     id: "",
     title: "",
@@ -79,6 +81,7 @@ export function restore<K extends Kind>(kind: K, saved: unknown, options: Option
     logoPos: kind === "clock" ? oneOf("above", "below") : oneOf("left", "middle", "right"),
     mode: oneOf("length", "time"),
     seconds: (v) => typeof v === "number" || typeof v === "string",
+    barsSeconds: (v) => typeof v === "number" || typeof v === "string",
   }
   for (const key of Object.keys(form)) {
     const ok = offered[key] ?? ((v: unknown) => typeof v === typeof form[key])
@@ -146,6 +149,10 @@ export function check(req: JobRequest, options: Options): { field: string; messa
       if (!within(req.details.seconds, limits.clockSeconds)) {
         return problem("details.seconds", `Between ${min} and ${max} seconds.`)
       }
+      const [shortest, longest] = limits.barsSeconds
+      if (!within(req.details.barsSeconds, limits.barsSeconds)) {
+        return problem("details.barsSeconds", `Between ${shortest} and ${longest} seconds.`)
+      }
       break
     }
     case "countdown": {
@@ -200,6 +207,7 @@ const toDetails = {
   clock: (f: Forms["clock"]): ClockDetails => ({
     seconds: whole(f.seconds),
     bars: f.bars,
+    ...(f.bars ? { barsSeconds: whole(f.barsSeconds) } : {}),
     flash: f.flash,
     ...text("id", f.id),
     ...text("title", f.title),
@@ -246,8 +254,8 @@ export function soundSpec(req: JobRequest): string {
       break
     }
     case "clock": {
-      const { seconds, bars, flash } = req.details
-      spec = { kind: req.kind, seconds, bars, flash, rate, level }
+      const { seconds, bars, barsSeconds, flash } = req.details
+      spec = { kind: req.kind, seconds, bars, barsSeconds, flash, rate, level }
       break
     }
     case "countdown":

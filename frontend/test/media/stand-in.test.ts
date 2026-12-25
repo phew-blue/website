@@ -137,7 +137,7 @@ describe("reading", () => {
       presets: expect.any(Array),
       looks: [{ id: "numbers", label: text }, { id: "bar", label: text }, { id: "face", label: text }],
       colours: expect.any(Array),
-      limits: { waiting: 6, warnBytes: 10_000_000_000, countdownSeconds: [5, 3600], clockSeconds: [10, 60], tracks: [1, 16] },
+      limits: { waiting: 6, warnBytes: 10_000_000_000, countdownSeconds: [5, 3600], clockSeconds: [10, 60], barsSeconds: [5, 120], tracks: [1, 16] },
     })
     const each = (items: unknown[], shape: object) => {
       expect(items.length).toBeGreaterThan(1)
@@ -456,6 +456,8 @@ describe("refusals", () => {
     ["details.seconds", details({ seconds: 9 }, clock)],
     ["details.seconds", details({ seconds: 61 }, clock)],
     ["details.bars", details({ bars: "true" }, clock)],
+    ["details.barsSeconds", details({ barsSeconds: 4 }, clock)],
+    ["details.barsSeconds", details({ barsSeconds: "30" }, clock)],
     ["details.flash", details({ flash: 1 }, clock)],
     ["details.id", details({ id: "x".repeat(41) }, clock)],
     ["details.title", details({ title: "x".repeat(81) }, clock)],
@@ -688,6 +690,10 @@ describe("the sound", () => {
     expect(bars.loudest(1, 19)).toBeGreaterThan(0)
     expect(bars.loudest(20, 27)).toBe(0)
     expect(bars.loudest(27, 27.05)).toBeGreaterThan(0)
+    const longer = await listen({ kind: "clock", seconds: 10, bars: true, barsSeconds: 45 })
+    expect(longer.seconds).toBe(55)
+    expect(longer.loudest(40, 45)).toBeGreaterThan(0)
+    expect(longer.loudest(45, 55)).toBe(0)
   })
 
   it("takes four seconds for a name it hasn't said, and is quick after that", async () => {

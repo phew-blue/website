@@ -72,7 +72,7 @@ describe("the picture", () => {
     expect(shown()).toEqual([1])
   })
 
-  // A clock can begin with 20 seconds of bars and tone. Starting again at each key would never reach its title.
+  // A clock can begin with bars and tone. Starting again at each key would never reach its title.
   it("carries on from where it is while someone types", async () => {
     const { change } = await open()
     await browser.load()

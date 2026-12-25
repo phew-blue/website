@@ -32,6 +32,7 @@ export interface Options {
     warnBytes: number
     countdownSeconds: [min: number, max: number]
     clockSeconds: [min: number, max: number]
+    barsSeconds: [min: number, max: number]
     tracks: [min: number, max: number]
   }
 }
@@ -70,6 +71,8 @@ export interface IdentDetails {
 export interface ClockDetails {
   seconds?: number
   bars?: boolean
+  /** How long the bars and tone last, before `seconds` begins. */
+  barsSeconds?: number
   flash?: boolean
   id?: string
   title?: string

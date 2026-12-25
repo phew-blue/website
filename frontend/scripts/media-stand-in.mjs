@@ -34,7 +34,7 @@ import { pathToFileURL } from "node:url"
 import { parseArgs } from "node:util"
 
 import {
-  BARS, BEEP, bytesOf, check, checkSound, clockSeconds, clockText, codecName, lengthOf, options, TRACK, tracksOf,
+  barsOf, BEEP, bytesOf, check, checkSound, clockSeconds, clockText, codecName, lengthOf, options, TRACK, tracksOf,
 } from "./media-rules.mjs"
 
 const API = "/media/api/v1"
@@ -322,7 +322,7 @@ function tonesOf({ kind, ...details }) {
     const tracks = Array.from({ length: tracksOf(details) }, (_, i) => [i * TRACK, (i + 0.8) * TRACK, 300 + i * 40])
     return [...tracks, [spoken, end, 1000]]
   }
-  return [...(details.bars ? [[0, BARS, 1000]] : []), ...(details.flash ? [[end - BEEP, end - BEEP + 0.1, 1000]] : [])]
+  return [...(details.bars ? [[0, barsOf(details), 1000]] : []), ...(details.flash ? [[end - BEEP, end - BEEP + 0.1, 1000]] : [])]
 }
 
 /** A quiet stereo WAV of 16 bits. */

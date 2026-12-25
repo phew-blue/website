@@ -188,7 +188,7 @@ describe("toRequest", () => {
     for (const req of requests) {
       for (const [field, value] of Object.entries(req.output)) expect(value, field).toBeTypeOf("string")
       for (const [field, value] of Object.entries(req.details)) {
-        const type = ["tracks", "seconds"].includes(field) ? "number" : ["bars", "flash"].includes(field) ? "boolean" : "string"
+        const type = ["tracks", "seconds", "barsSeconds"].includes(field) ? "number" : ["bars", "flash"].includes(field) ? "boolean" : "string"
         expect(value, field).toBeTypeOf(type)
       }
     }
@@ -216,6 +216,12 @@ describe("soundSpec", () => {
     const text = { id: "secret", title: "secret", episode: "secret", version: "secret", part: "secret" }
     expect(decode(soundSpec(clock(text, { ...evs, tc: "10:00:00:00" })))).toEqual({
       kind: "clock", seconds: 30, bars: false, flash: true, rate: "50i", level: "-18",
+    })
+  })
+
+  it("holds how long a clock's bars are, if it has any", () => {
+    expect(decode(soundSpec(clock({ bars: true, barsSeconds: "45" })))).toEqual({
+      kind: "clock", seconds: 30, bars: true, barsSeconds: 45, flash: true, rate: "50i", level: "-18",
     })
   })
 
