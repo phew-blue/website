@@ -1,8 +1,20 @@
-.bar { position: sticky; top: 0; z-index: 100; background: var(--surface); border-bottom: 1px solid var(--border); }
+/* Below the kit's sheets, which are at 50. */
+.bar { position: sticky; top: 0; z-index: 40; background: var(--surface); border-bottom: 1px solid var(--border); }
 .nav { display: flex; align-items: center; justify-content: space-between; height: 60px; }
 .links { display: flex; gap: 0.25rem; }
 .link { font-size: 0.875rem; font-weight: 500; color: var(--text-muted); padding: 0.5rem 0.75rem; border-radius: 10px; }
 .link:hover, .link[aria-current] { color: var(--text); background: var(--surface-raised); text-decoration: none; }
 @media (max-width: 560px) {
   .link { padding-inline: 0.5rem; }
+}
+/* With Media, the header is one of the section's too: full-size targets. */
+.links:has(.media) .link { display: flex; align-items: center; min-height: 44px; }
+/* Room for a fourth item on narrow phones. */
+@media (max-width: 380px) {
+  .links:has(.media) { gap: 0; }
+  .links:has(.media) .link { padding-inline: 0.375rem; }
+}
+@media (max-width: 350px) {
+  .links:has(.media) { margin-right: -0.1875rem; }
+  .links:has(.media) .link { padding-inline: 0.1875rem; }
 }

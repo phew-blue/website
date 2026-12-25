@@ -11,7 +11,8 @@
     "test": "vitest run",
     "verify": "pnpm run check-types && pnpm run brand-check && pnpm run build",
     "brand-check": "bash ../scripts/brand-check.sh",
-    "og": "node scripts/og/generate.mjs"
+    "og": "node scripts/og/generate.mjs",
+    "media": "node scripts/media-stand-in.mjs"
   },
   "dependencies": {
     "@shikijs/rehype": "^4.8.2",

@@ -1,0 +1,6 @@
+/* A form with its preview: above it and kept in sight on a phone, beside it on a wide screen. */
+.layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; align-content: start; }
+@media (min-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1fr) 26rem; gap: 3rem; }
+}

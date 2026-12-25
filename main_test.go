@@ -21,8 +21,17 @@ func TestListenAddr(t *testing.T) {
 	}
 }
 
+func TestMediaOnlyWhenOn(t *testing.T) {
+	for value, want := range map[string]bool{"on": true, "": false, "off": false, "ON": false, "1": false, "true": false, " on": false} {
+		env := map[string]string{"WEBSITE_MEDIA": value}
+		if got := mediaOn(func(k string) string { return env[k] }); got != want {
+			t.Errorf("WEBSITE_MEDIA=%q: %v", value, got)
+		}
+	}
+}
+
 func TestEmbeddedSiteBuildsRoutes(t *testing.T) {
-	h, err := routes(frontend.Dist(), NewMirror("", nil))
+	h, err := routes(frontend.Dist(), NewMirror("", nil), false)
 	if err != nil {
 		t.Fatal(err)
 	}

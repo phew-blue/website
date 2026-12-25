@@ -12,6 +12,8 @@ interface PageMeta {
   path: string
   /** Open Graph type: "article" for blog posts. */
   type?: "website" | "article"
+  /** For search engines, if not the usual. */
+  robots?: Metadata["robots"]
 }
 
 /** The title, description, canonical address and social tags of a page. */
@@ -20,6 +22,7 @@ export function pageMeta({
   description = personalInfo.professionalDescription,
   path,
   type = "website",
+  robots,
 }: PageMeta): Metadata {
   const url = SITE + path
   // Social platforms need an absolute URL and won't accept the brand SVG, so
@@ -29,6 +32,7 @@ export function pageMeta({
     title,
     description,
     alternates: { canonical: url },
+    robots,
     openGraph: {
       siteName: "phew.blue",
       title,

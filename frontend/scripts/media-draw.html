@@ -1,0 +1,156 @@
+<!doctype html>
+<!--
+  The stand-in for the video service's drawing page (see media-stand-in.mjs).
+  The pages load it in a frame and call window.clip:
+
+    await clip.ready
+    clip.prepare({ kind, details, output, soundSeconds })  { frames, fps } or { error: { field, message } }
+    clip.show(frame)                                       draws a frame of what was prepared
+    clip.countdown({ remaining, title, until, logoSize, look, total })
+
+  It draws the right things at the right moments, in simple shapes, and says
+  "Stand-in" in every picture.
+-->
+<html lang="en">
+<meta charset="utf-8">
+<title>Stand-in drawing</title>
+<style>
+  html, body { margin: 0; overflow: hidden; background: #14181d; }
+  canvas { display: block; width: 100%; }
+</style>
+<canvas width="1920" height="1080"></canvas>
+<script type="module">
+  import { BARS, BEEP, check, clockSeconds, clockText, fpsOf, lengthOf, TONE, TRACK, tracksOf } from "./media-rules.mjs"
+
+  const g = document.querySelector("canvas").getContext("2d")
+  const [W, H] = [1920, 1080]
+  const LIGHT = "#e8edf2", DIM = "#4a5561", ACCENT = "#7fb0c8"
+
+  /** Text centred on x, made smaller if it is wider than width. */
+  function write(text, x, y, size, { colour = LIGHT, width = W - 160 } = {}) {
+    g.font = `600 ${size}px system-ui, sans-serif`
+    const wide = g.measureText(text).width
+    if (wide > width) g.font = `600 ${(size * width) / wide}px system-ui, sans-serif`
+    g.fillStyle = colour
+    g.textAlign = "center"
+    g.textBaseline = "middle"
+    g.fillText(text, x, y)
+  }
+
+  function disc(x, y, r, colour) {
+    g.fillStyle = colour
+    g.beginPath()
+    g.arc(x, y, r, 0, 2 * Math.PI)
+    g.fill()
+  }
+
+  /** A clock face with this much of it (0 to 1) still to go. */
+  function face(x, y, r, left) {
+    disc(x, y, r, DIM)
+    g.fillStyle = ACCENT
+    g.beginPath()
+    g.moveTo(x, y)
+    g.arc(x, y, r, -Math.PI / 2 - 2 * Math.PI * left, -Math.PI / 2)
+    g.fill()
+  }
+
+  function start(background = "#14181d") {
+    g.fillStyle = background
+    g.fillRect(0, 0, W, H)
+    write("Stand-in", W / 2, 60, 44, { colour: ACCENT })
+  }
+
+  /** A disc where the logo goes. */
+  function logo(size = "m", x = W / 2, y = 960) {
+    const r = { s: 25, m: 40, l: 60 }[size]
+    if (r) disc(x, y, r, LIGHT)
+  }
+
+  const DRAW = {
+    ident({ name = "", tracks, colour, logoSize, logoPos = "right" }, at, length) {
+      start()
+      g.fillStyle = colour ?? ACCENT
+      g.fillRect(0, 120, W, 24)
+      write(name.trim(), W / 2, 430, 260)
+      // One box a track, lit while it is heard.
+      const count = tracksOf({ tracks })
+      const step = (W - 160) / count
+      const each = Math.max(0, length - TONE) / count || TRACK
+      for (let i = 0; i < count; i++) {
+        const lit = i === Math.floor(at / each)
+        g.fillStyle = lit ? (colour ?? ACCENT) : DIM
+        g.fillRect(80 + i * step + 6, 680, step - 12, 120)
+        write(String(i + 1), 80 + (i + 0.5) * step, 740, 56)
+      }
+      logo(logoSize, { left: 140, middle: W / 2, right: W - 140 }[logoPos])
+    },
+
+    clock({ logoSize, logoPos = "below", bars, flash, seconds, ...texts }, at) {
+      start()
+      if (bars && at < BARS) return write("Bars and tone", W / 2, 540, 160)
+      const total = clockSeconds({ seconds })
+      const left = total - (bars ? at - BARS : at)
+      if (flash && left <= BEEP && left > BEEP - 0.1) {
+        g.fillStyle = LIGHT
+        g.fillRect(0, 120, W, H - 120)
+        return
+      }
+      face(520, 560, 340, left / total)
+      write(clockText(Math.max(0, Math.ceil(left))), 520, 560, 160)
+      const lines = ["id", "title", "episode", "version", "part"].map((key) => texts[key]?.trim()).filter(Boolean)
+      lines.forEach((line, i) => write(line, 1400, 560 + (i - (lines.length - 1) / 2) * 100, 64, { width: 900 }))
+      logo(logoSize, 1400, logoPos === "above" ? 200 : 960)
+    },
+
+    countdown(details, at) {
+      clip.countdown({ ...details, remaining: details.seconds - Math.floor(at), total: details.seconds })
+    },
+  }
+
+  let drawn = null
+
+  const clip = {
+    ready: document.fonts.ready.then(() => undefined),
+
+    prepare({ soundSeconds, ...request } = {}) {
+      const error = check(request, { draft: true })
+      if (error) return { error }
+      const fps = fpsOf(request)
+      const seconds = (request.kind === "ident" && soundSeconds) || lengthOf(request)
+      drawn = { ...request, fps, frames: Math.max(1, Math.round(seconds * fps)) }
+      return { frames: drawn.frames, fps }
+    },
+
+    show(frame) {
+      if (!drawn) return
+      const { kind, details, fps, frames } = drawn
+      const n = Math.min(Math.max(0, Math.floor(frame)), frames - 1)
+      // Half a frame on, so that a second changes on the frame nearest to it.
+      DRAW[kind](details, (n + 0.5) / fps, frames / fps)
+    },
+
+    countdown({ remaining, title = "", until = "", logoSize, look = "numbers", total }) {
+      const left = Math.min(Math.max(0, Math.floor(remaining) || 0), 359_999)
+      const part = total > 0 ? Math.min(1, left / total) : 1
+      start()
+      write(title.trim(), W / 2, 190, 90)
+      if (look === "bar") {
+        write(clockText(left), W / 2, 460, 300)
+        g.fillStyle = DIM
+        g.fillRect(160, 680, W - 320, 90)
+        g.fillStyle = ACCENT
+        g.fillRect(160, 680, (W - 320) * part, 90)
+      } else if (look === "face") {
+        face(W / 2, 530, 270, (left % 60) / 60)
+        write(clockText(left), W / 2, 530, 150)
+      } else {
+        write(clockText(left), W / 2, 530, 420)
+      }
+      if (until) write(`until ${until}`, W / 2, 850, 64)
+      logo(logoSize)
+    },
+  }
+  window.clip = clip
+  start()
+</script>
+</html>
