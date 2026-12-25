@@ -32,7 +32,7 @@ export function JobList() {
   const all = entries(list)
   const id = useId()
   const heading = useRef<HTMLHeadingElement>(null)
-  const news = useNews(list)
+  const [news, tellMade] = useNews(list)
   const [playing, setPlaying] = useState<string>()
   /** The job or set that is asked about, as it was then. */
   const [asked, setAsked] = useState<Entry>()
@@ -40,12 +40,12 @@ export function JobList() {
   /** When a press last moved the rows. */
   const movedAt = useRef(-Infinity)
 
-  /** The button that asked. */
-  const asker = useRef<HTMLElement>(null)
+  /** The button that asked, and where the focus goes if that is gone afterwards. */
+  const asker = useRef<{ button: HTMLElement; onGone: () => void }>(null)
 
-  const ask = (entry: Entry, button: HTMLElement) => {
+  const ask = (entry: Entry, button: HTMLElement, onGone: () => void) => {
     setAsked(entry)
-    asker.current = button
+    asker.current = { button, onGone }
     askedAt.current = performance.now()
   }
   const moveOn = () => heading.current?.focus({ preventScroll: true })
@@ -53,12 +53,15 @@ export function JobList() {
   const now = asked && [...all, ...list].find(e => e.id === asked.id && isSet(e) === isSet(asked))
   // What was asked about a video that is being made isn't about a finished one.
   const isAsking = now !== undefined && isDone(now) === isDone(asked!)
+  // For good, or it would ask again by itself: a part that is made again takes a set back to unfinished.
+  if (asked && !isAsking) setAsked(undefined)
   // The sheet gives the focus back to nothing.
   useEffect(() => {
     if (!isAsking) return
     return () => {
-      if (asker.current?.isConnected) asker.current.focus({ preventScroll: true })
-      else moveOn()
+      const { button, onGone } = asker.current!
+      if (button.isConnected) button.focus({ preventScroll: true })
+      else onGone()
     }
   }, [isAsking])
 
@@ -69,7 +72,8 @@ export function JobList() {
       movedAt={movedAt}
       isPlaying={playing === job.id}
       onPlay={setPlaying}
-      onAsk={ask}
+      onAsk={(job, button) => ask(job, button, onGone)}
+      onMadeAgain={tellMade}
       onGone={onGone}
     />
   )
@@ -81,7 +85,7 @@ export function JobList() {
       {list.length ? (
         <List>
           {all.map(entry => isSet(entry)
-            ? <Group key={entry.id} set={entry} row={row} onAsk={ask} onGone={moveOn} />
+            ? <Group key={entry.id} set={entry} row={row} onAsk={(set, button) => ask(set, button, moveOn)} onGone={moveOn} />
             : row(entry, moveOn))}
         </List>
       ) : <EmptyState title="Nothing here yet." />}
@@ -133,9 +137,14 @@ function UntilConnected({ children }: { children: string }) {
 /**
  * What a screen reader hears of the list: which videos were finished or failed
  * since the last one. Of a set, which parts failed, and once that all are ready.
+ * And that a part is made again, once the function given back is told of it: its
+ * row can't say so, as it goes.
  */
 function useNews(list: Job[]) {
   const [news, setNews] = useState<{ count: number; text: string }>()
+  const [made, tellMade] = useState<Job>()
+  // Counted, so that the same words about another video are heard as well.
+  const say = (text: string) => setNews(now => ({ count: (now?.count ?? 0) + 1, text }))
   /** The jobs that were being made, and the sets that weren't ready. */
   const before = useRef(new Set<string>())
   useEffect(() => {
@@ -149,11 +158,13 @@ function useNews(list: Job[]) {
       return failed.length === 1 ? `“${nameOf(failed[0])}” failed.` : `${failed.length} parts of “${entry.title}” failed.`
     }).join(" ")
     before.current = new Set([...list.filter(j => !isFinished(j)), ...all.filter(e => isSet(e) && !isReady(e))].map(e => e.id))
-    if (!text) return
-    // Counted, so that the same words about another video are heard as well.
-    setNews(now => ({ count: (now?.count ?? 0) + 1, text }))
+    if (text) say(text)
   }, [list])
-  return news
+  useEffect(() => {
+    // Not if it was deleted before the reply came.
+    if (list.some(j => j.id === made?.id && !isFinished(j))) say(`Making “${nameOf(made!)}”.`)
+  }, [made])
+  return [news, tellMade] as const
 }
 
 /** Calls onGone when the element is taken off the page and had the focus. */
@@ -204,7 +215,7 @@ function Group({ set, row, onAsk, onGone }: GroupProps) {
         </div>
       </div>
       <List className={styles.parts}>
-        {jobs.map(job => row(job, () => heading.current?.focus({ preventScroll: true })))}
+        {jobs.map(job => row(job, () => heading.current ? heading.current.focus({ preventScroll: true }) : onGone()))}
       </List>
     </div>
   )
@@ -217,11 +228,13 @@ interface RowProps {
   onPlay: (id: string | undefined) => void
   /** Asks whether to delete it, or to stop making it. */
   onAsk: (job: Job, button: HTMLElement) => void
+  /** This part of a set is made again, and has gone for the new one. */
+  onMadeAgain: (job: Job) => void
   /** It has gone, and had the focus. */
   onGone: () => void
 }
 
-function Row({ job, movedAt, isPlaying, onPlay, onAsk, onGone }: RowProps) {
+function Row({ job, movedAt, isPlaying, onPlay, onAsk, onMadeAgain, onGone }: RowProps) {
   const { jobs, connection, report } = useMedia()
   const { summary, state, startAt, file, preview } = job
   const [name, part] = [nameOf(job), partOf(job)]
@@ -254,8 +267,12 @@ function Row({ job, movedAt, isPlaying, onPlay, onAsk, onGone }: RowProps) {
   })
   const makeAgain = () => act(async () => {
     const again = await api.make(job.request, job.set?.id)
-    if (job.set) jobs.replace(job.id, again)
-    else jobs.add(again)
+    if (job.set) {
+      jobs.replace(job.id, again)
+      onMadeAgain(again)
+      return
+    }
+    jobs.add(again)
     return { made: again.title }
   })
   const play = () => {

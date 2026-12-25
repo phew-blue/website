@@ -676,6 +676,16 @@ describe("a set", () => {
     expect(partTitles()).toEqual(["Part 3 of 3"])
     expect(group().getByText("1 of 3 parts")).toBeTruthy()
     expect(all()).toBeTruthy()
+    await wait(0)
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Show" }))
+    // The last one takes its set with it.
+    canRemove("p3")
+    await wait(500)
+    await press("Delete Show, part 3 of 3")
+    await wait(500)
+    await answer("Delete")
+    await wait(0)
+    expect(document.activeElement).toBe(heading())
   })
 
   describe("deleting all of it", () => {
@@ -709,6 +719,35 @@ describe("a set", () => {
       expect(titles()).toEqual(["Old"])
       await wait(0)
       expect(document.activeElement).toBe(heading())
+    })
+
+    it("doesn't ask again by itself once the question has gone: whether to stop", async () => {
+      service.replies["POST /jobs"] = part(2, "waiting", { id: "new" })
+      await open(three("ready", "failed", "drawing"))
+      await press("Cancel all parts of Show")
+      expect(question()).toBeTruthy()
+      has(three("ready", "failed", "ready"))
+      await wait(1000)
+      expect(question()).toBeNull()
+      await press("Make again: Show, part 2 of 3")
+      expect(row("Part 2 of 3").getByText("Next up")).toBeTruthy()
+      expect(question()).toBeNull()
+      await press("Cancel all parts of Show")
+      expect(question()).toBeTruthy()
+    })
+
+    it("doesn't ask again by itself once the question has gone: whether to delete", async () => {
+      await open([job("Red", "drawing"), ...three("ready", "failed", "ready")])
+      await press("Delete all parts of Show")
+      expect(question()).toBeTruthy()
+      // Made again in another tab.
+      has([job("Red", "drawing"), ...three("ready", "drawing", "ready")])
+      await wait(1000)
+      expect(question()).toBeNull()
+      has([job("Red", "drawing"), ...three("ready", "ready", "ready")])
+      await wait(1000)
+      expect(button("Delete all parts of Show")).toBeTruthy()
+      expect(question()).toBeNull()
     })
 
     it("takes no other video out for a double tap", async () => {
@@ -755,6 +794,7 @@ describe("a set", () => {
       expect(partTitles()).toEqual(["Part 1 of 3", "Part 2 of 3", "Part 3 of 3"])
       expect(row("Part 2 of 3").getByText("Next up")).toBeTruthy()
       expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Show" }))
+      expect(news()).toBe("Making “Show, part 2 of 3”.")
       // What is under the finger now isn't pressed by the second tap.
       await press("Cancel Show, part 2 of 3")
       expect(removed()).toEqual([])
@@ -772,6 +812,20 @@ describe("a set", () => {
       reply(Response.json(part(2, "waiting", { id: "new" })))
       await settled()
       expect(list().getByText("Nothing here yet.")).toBeTruthy()
+      expect(news()).toBe("")
+    })
+
+    it("is heard too when the list had it before the reply", async () => {
+      let reply!: (r: Response) => void
+      service.replies["POST /jobs"] = () => new Promise<Response>((resolve) => { reply = resolve })
+      await open([job("Red", "drawing"), ...three("ready", "failed", "ready")])
+      await press("Make again: Show, part 2 of 3")
+      const again = part(2, "waiting", { id: "new" })
+      has([again, job("Red", "drawing"), part(3, "ready"), part(1, "ready")])
+      await wait(1000)
+      reply(Response.json(again))
+      await settled()
+      expect(news()).toBe("Making “Show, part 2 of 3”.")
     })
 
     it("says why it couldn't", async () => {

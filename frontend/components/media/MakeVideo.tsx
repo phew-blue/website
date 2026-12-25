@@ -24,7 +24,7 @@ interface Props {
 
 /** How big the video or the set will be, and the button that has it made. */
 export function MakeVideo({ request, check, onProblem }: Props) {
-  const { jobs, connection, report, signedOut } = useMedia()
+  const { options, jobs, connection, report, signedOut } = useMedia()
   const { parts } = request
   const key = JSON.stringify(request)
   const latest = useRef(key)
@@ -122,7 +122,7 @@ export function MakeVideo({ request, check, onProblem }: Props) {
         aria-disabled={sending || isFull || undefined}
         onClick={() => void make()}
       >
-        {sending ? "Sending…" : parts ? `Make ${parts} videos` : "Make video"}
+        {sending ? "Sending…" : parts && parts <= options.limits.parts[1] ? `Make ${parts} videos` : "Make video"}
       </Action>
       {result?.refusal && <Wrong>{result.refusal}</Wrong>}
       {/* There from the start, or what it says later isn't heard. Empty, it takes no room. */}

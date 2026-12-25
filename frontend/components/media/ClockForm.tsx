@@ -156,7 +156,7 @@ function Part({ part, parts, allParts, onChange, isSet, wrong }: PartProps) {
       {whole(parts) >= 2 && (
         <Checkbox
           className="min-h-tap items-center"
-          label={`Make all ${whole(parts)} parts`}
+          label={isGood(parts) ? `Make all ${whole(parts)} parts` : "Make all parts"}
           checked={allParts}
           onChange={(all) => onChange({ allParts: all })}
         />

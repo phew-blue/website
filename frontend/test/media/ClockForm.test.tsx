@@ -235,11 +235,11 @@ describe("the part", () => {
     expect([parts(), document.activeElement]).toEqual([box, box])
   })
 
-  it("can't be more than the service makes at once", async () => {
+  it.each(["21", "999999999999999999999"])("can't be more than the service makes at once, nor is promised: %s", async (many) => {
     await open()
-    typePart(null, "21")
-    tick("Make all 21 parts")
-    expect(await makeSet("Make 21 videos")).toBeUndefined()
+    typePart(null, many)
+    tick("Make all parts")
+    expect(await makeSet("Make video")).toBeUndefined()
     expect(wrong()).toBe("Between 1 and 20 parts.")
     expect(document.activeElement).toBe(parts())
   })
