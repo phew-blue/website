@@ -43,7 +43,7 @@ describe("defaults", () => {
 
   it("are a fresh copy each time", () => {
     defaults("ident").name = "changed"
-    expect(defaults("ident").name).toBe("")
+    expect(defaults("ident").name).toBe("A")
   })
 })
 

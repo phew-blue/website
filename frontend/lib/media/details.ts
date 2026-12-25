@@ -40,7 +40,7 @@ export interface Forms {
 }
 
 const DEFAULTS: Forms = {
-  ident: { name: "", say: "", tracks: 8, colour: "", logoSize: "m", logoPos: "right" },
+  ident: { name: "A", say: "", tracks: 8, colour: "", logoSize: "m", logoPos: "right" },
   clock: {
     seconds: 30,
     bars: false,
@@ -71,6 +71,7 @@ export function restore<K extends Kind>(kind: K, saved: unknown, options: Option
   const oneOf = (...values: string[]) => (v: unknown) => values.includes(v as string)
   const [fewest, most] = options.limits.tracks
   const offered: Record<string, (v: unknown) => boolean> = {
+    name: (v) => typeof v === "string" && v.trim() !== "",
     tracks: (v) => Number.isInteger(v) && (v as number) >= fewest && (v as number) <= most,
     colour: oneOf("", ...options.colours.map((c) => c.hex)),
     look: oneOf(...options.looks.map((l) => l.id)),
