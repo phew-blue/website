@@ -43,8 +43,16 @@ const make = async () => {
 
 const BARS = "Start with bars and tone"
 const FLASH = "Sync flash and beep before the programme"
-const TEXTS = { "Programme ID": "ABC123", Title: "A quiet title", Episode: "1: Start", Version: "Clean", Part: "1 of 2" }
+const TEXTS = { "Programme ID": "ABC123", Title: "A quiet title", Episode: "1: Start", Version: "Clean" }
 const typeAll = () => Object.entries(TEXTS).forEach(([label, value]) => type(label, value))
+/** The two boxes of Part, of which the first can be gone. */
+const part = () => screen.queryByRole<HTMLInputElement>("textbox", { name: "Part" })
+const parts = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Number of parts" })
+const typePart = (one: string | null, all: string) => {
+  if (one !== null) fireEvent.change(part()!, { target: { value: one } })
+  fireEvent.change(parts(), { target: { value: all } })
+}
+const partGroup = () => screen.getByRole("group", { name: "Part" })
 const plain = { seconds: 30, bars: false, flash: true, logoSize: "m", logoPos: "below" }
 
 describe("the form", () => {
@@ -74,6 +82,7 @@ describe("the form", () => {
     type("Length of the bars", "45")
     tick(FLASH)
     typeAll()
+    typePart("1", "2")
     choose("Logo size", "Large")
     choose("Logo position", "Above the text")
     choose("File for", "EVS")
@@ -120,6 +129,145 @@ describe("the bars", () => {
   })
 })
 
+describe("the part", () => {
+  const drawn = () => browser.clip.prepare.mock.lastCall![0]
+  const withPart = (line: string) => ({ kind: "clock", details: { ...plain, part: line }, output: phone })
+  const only = { kind: "clock", details: plain, output: phone }
+  const makeAll = () => screen.queryByRole<HTMLInputElement>("checkbox", { name: /^Make all/ })
+  const button = (name: string) => screen.getByRole("button", { name })
+  const makeSet = async (name = "Make 3 videos") => {
+    fireEvent.click(button(name))
+    await settled()
+    return service.sent("/sets").at(-1)
+  }
+  const wrong = () => within(partGroup().closest<HTMLElement>("[data-field]")!).getByRole("alert").textContent
+  const invalid = () => within(partGroup()).getAllByRole("textbox").filter((b) => b.getAttribute("aria-invalid")).map((b) => b.getAttribute("aria-label"))
+
+  it("is two number boxes on one line, in one group", async () => {
+    await open()
+    expect(within(partGroup()).getAllByRole("textbox")).toEqual([part(), parts()])
+    for (const one of [part()!, parts()]) expect([one.inputMode, one.className.includes("min-h-tap")]).toEqual(["numeric", true])
+    expect(partGroup().textContent).toContain("Partof")
+    expect(partGroup().getAttribute("aria-describedby")).toBe(screen.getByText("Empty lines are left off the clock.").id)
+  })
+
+  it.each([
+    ["1", "", "Fill in both boxes.", "Number of parts"],
+    ["", "3", "Fill in both boxes.", "Part"],
+    ["4", "3", "There are only 3 parts.", "Part"],
+    ["0", "3", "Between 1 and 20 parts.", "Part"],
+    ["1", "21", "Between 1 and 20 parts.", "Number of parts"],
+  ])("%j of %j is refused there, at the box that is wrong, and nothing is sent", async (one, all, message, at) => {
+    await open()
+    typePart(one, all)
+    expect(await make()).toBeUndefined()
+    expect(wrong()).toBe(message)
+    expect(invalid()).toEqual([at])
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: at }))
+    expect(document.activeElement!.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id)
+    typePart("1", "3")
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect((await make()).details).toEqual({ ...plain, part: "1 of 3" })
+  })
+
+  it("has its message changed with what is typed", async () => {
+    await open()
+    typePart("", "3")
+    await make()
+    typePart("5", "3")
+    expect(wrong()).toBe("There are only 3 parts.")
+  })
+
+  it("is drawn once both boxes are right, and the picture is good on the way there", async () => {
+    await open()
+    await browser.load()
+    typePart("1", "")
+    expect(drawn()).toEqual(only)
+    typePart("1", "3")
+    expect(drawn()).toEqual(withPart("1 of 3"))
+    typePart("4", "3")
+    expect(drawn()).toEqual(only)
+  })
+
+  it("doesn't keep the sound from playing while it is wrong", async () => {
+    await open()
+    typePart("1", "")
+    fireEvent.click(button("Play with sound"))
+    expect(browser.sound.played).toHaveLength(1)
+  })
+
+  it("can be all of them, from two", async () => {
+    await open()
+    await browser.load()
+    for (const none of ["", "1", "0", "x"]) {
+      typePart("1", none)
+      expect(makeAll()).toBeNull()
+    }
+    typePart("2", "3")
+    tick("Make all 3 parts")
+    expect(part()).toBeNull()
+    expect(partGroup().textContent).toContain("Partparts")
+    expect(drawn()).toEqual(withPart("1 of 3"))
+    vi.advanceTimersByTime(400)
+    expect(service.sent("/estimate").at(-1)).toEqual({ ...only, parts: 3 })
+    service.replies["POST /sets"] = { id: "s", jobs: [1, 2, 3].map((n) => ({ id: `p${n}`, title: "Clock", state: "waiting", request: {} })) }
+    expect(await makeSet()).toEqual({ ...only, parts: 3 })
+    expect(service.sent("/jobs")).toEqual([])
+
+    typePart(null, "12")
+    expect([makeAll()!.checked, button("Make 12 videos")]).toEqual([true, expect.anything()])
+    tick("Make all 12 parts")
+    expect(part()!.value).toBe("2")
+    expect(button("Make video")).toBeTruthy()
+  })
+
+  it("is for one video while there are fewer than two, without losing the box or the tick", async () => {
+    await open()
+    typePart("", "3")
+    tick("Make all 3 parts")
+    const box = parts()
+    box.focus()
+    typePart(null, "1")
+    expect([part()!.value, makeAll()]).toEqual(["", null])
+    expect(button("Make video")).toBeTruthy()
+    typePart(null, "12")
+    expect(makeAll()!.checked).toBe(true)
+    expect([parts(), document.activeElement]).toEqual([box, box])
+  })
+
+  it("can't be more than the service makes at once", async () => {
+    await open()
+    typePart(null, "21")
+    tick("Make all 21 parts")
+    expect(await makeSet("Make 21 videos")).toBeUndefined()
+    expect(wrong()).toBe("Between 1 and 20 parts.")
+    expect(document.activeElement).toBe(parts())
+  })
+
+  it("shows what the service says of the parts", async () => {
+    service.replies["POST /sets"] = refuses("Not that many.", { field: "parts" })
+    await open()
+    typePart(null, "3")
+    tick("Make all 3 parts")
+    await makeSet()
+    expect(wrong()).toBe("Not that many.")
+    expect(document.activeElement).toBe(parts())
+  })
+
+  it("is forgotten on a reload, and what an older page remembered is ignored", async () => {
+    await open()
+    typePart(null, "3")
+    tick("Make all 3 parts")
+    const kept = JSON.parse(localStorage.getItem("media.clock")!)
+    expect(["part", "parts", "allParts"].filter((key) => key in kept)).toEqual([])
+    cleanup()
+    localStorage.setItem("media.clock", JSON.stringify({ ...kept, seconds: 45, part: "1 of 2" }))
+    await open()
+    expect([part()!.value, parts().value, makeAll()]).toEqual(["", "", null])
+    expect((await make()).details).toEqual({ ...plain, seconds: 45 })
+  })
+})
+
 describe("what is typed", () => {
   it("is gone after a reload, while the choices stay", async () => {
     await open()
@@ -132,7 +280,7 @@ describe("what is typed", () => {
     choose("Logo position", "Above the text")
     cleanup()
     await open()
-    expect(Object.keys(TEXTS).map((label) => box(label).value)).toEqual(["", "", "", "", ""])
+    expect(Object.keys(TEXTS).map((label) => box(label).value)).toEqual(["", "", "", ""])
     expect((await make()).details).toEqual({ seconds: 45, bars: true, barsSeconds: 30, flash: false, logoSize: "s", logoPos: "above" })
   })
 

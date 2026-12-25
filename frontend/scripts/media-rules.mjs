@@ -6,7 +6,7 @@
  * API, so that a mistake in either one shows.
  */
 
-const range = { countdownSeconds: [5, 3600], clockSeconds: [10, 60], barsSeconds: [5, 120], tracks: [1, 16] }
+const range = { countdownSeconds: [5, 3600], clockSeconds: [10, 60], barsSeconds: [5, 120], tracks: [1, 16], parts: [1, 20] }
 
 /** With what the service keeps to itself: fps, frames a second. */
 const RATES = [
@@ -238,6 +238,15 @@ export function check(request, { draft = false } = {}) {
   }
 }
 
+/** The same for a set: a clock without a part, and how many parts to make of it. */
+export function checkSet({ parts, ...clock }) {
+  if (parts === undefined) return problem("parts", "This is missing.")
+  if (clock.kind !== "clock") return problem("kind", "Only a clock comes in parts.")
+  if (clock.details?.part !== undefined) return problem("details.part", "The parts of a set are numbered for you.")
+  const wrong = whole([2, range.parts[1]])(parts)
+  return wrong ? problem("parts", wrong) : check(clock)
+}
+
 /** The same for what GET /sound is asked. */
 export function checkSound(spec) {
   if (!isObject(spec) || !Object.hasOwn(SOUND, spec.kind)) return problem("kind", "Only an ident or a clock has a sound to hear.")
@@ -248,6 +257,10 @@ export function checkSound(spec) {
 }
 
 /* What follows is about a request that passed. */
+
+/** The request for each part of a set. */
+export const partsOf = ({ parts, ...clock }) =>
+  Array.from({ length: parts }, (_, i) => ({ ...clock, details: { ...clock.details, part: `${i + 1} of ${parts}` } }))
 
 export const tracksOf = (details) => details.tracks ?? 8
 

@@ -1,5 +1,5 @@
 import { soundSpec } from "./details"
-import type { ApiErrorBody, Estimate, Job, JobRequest, JobsReply, Library, Options } from "./types"
+import type { ApiErrorBody, Estimate, FormRequest, Job, JobRequest, JobsReply, Library, Options, SetReply } from "./types"
 
 /*
  * Every request to the video service. A call gives the service's answer or
@@ -14,6 +14,9 @@ export const DRAW_URL = `${BASE}/draw/`
 
 /** The address of a video's sound. Throws for a countdown, which has none. */
 export const soundUrl = (req: JobRequest): string => `${BASE}/sound?spec=${soundSpec(req)}`
+
+/** The address of a ZIP with every file of a set. */
+export const setUrl = (id: string): string => `${BASE}/sets/${encodeURIComponent(id)}/file`
 
 /**
  * signed-out: the login has run out. down: no answer, or not one from the
@@ -100,11 +103,16 @@ async function ask<T>(path: string, fields: Record<string, FieldType>, init: Req
   return body as T
 }
 
-const post = (req: JobRequest): RequestInit => ({
+const post = (req: FormRequest & { set?: string }): RequestInit => ({
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(req),
 })
+
+async function remove(path: string): Promise<void> {
+  const { status } = await send(path, { method: "DELETE" })
+  if (status !== 204) throw down()
+}
 
 export const api = {
   me: () => ask<{ user: string }>("/me", { user: "string" }),
@@ -123,16 +131,21 @@ export const api = {
 
   jobs: () => ask<JobsReply>("/jobs", { jobs: "array", cleared: "array" }),
 
-  make: (req: JobRequest) => ask<Job>("/jobs", { id: "string", state: "string", request: "object" }, post(req)),
+  /** With the id of a set, the new job takes the place of the same part there, which failed. */
+  make: (req: JobRequest, set?: string) =>
+    ask<Job>("/jobs", { id: "string", state: "string", request: "object" }, post({ ...req, set })),
+
+  /** Makes every part of a programme: all of them or, if it is refused, none. */
+  makeSet: (req: FormRequest) => ask<SetReply>("/sets", { id: "string", jobs: "array" }, post(req)),
 
   /** Deletes a finished job; takes any other out of the queue or stops it. */
-  async remove(id: string): Promise<void> {
-    const { status } = await send(`/jobs/${encodeURIComponent(id)}`, { method: "DELETE" })
-    if (status !== 204) throw down()
-  },
+  remove: (id: string) => remove(`/jobs/${encodeURIComponent(id)}`),
+
+  /** The same for all there is of a set. */
+  removeSet: (id: string) => remove(`/sets/${encodeURIComponent(id)}`),
 
   /** Rejects with the signal's reason if that stops it. */
-  estimate: (req: JobRequest, signal?: AbortSignal) =>
+  estimate: (req: FormRequest, signal?: AbortSignal) =>
     ask<Estimate>("/estimate", { bytes: "number", seconds: "number", warn: "boolean", fits: "boolean" }, post(req), signal),
 
   library: () => ask<Library>("/library", { groups: "array" }),

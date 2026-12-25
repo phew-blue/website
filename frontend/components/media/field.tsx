@@ -49,7 +49,8 @@ export function focusField(field: string): boolean {
   const folded = place.closest("details:not([open])")
   // The page opens it, not the browser, and has to be done before the focus can go in.
   if (folded) flushSync(() => folded.querySelector("summary")?.click())
-  const control = place.querySelector<HTMLElement>("input:checked, [aria-pressed=true]") ?? place.querySelector<HTMLElement>("input, select, button")
+  const control = place.querySelector<HTMLElement>("input[aria-invalid=true]") ??
+    place.querySelector<HTMLElement>("input:checked, [aria-pressed=true]") ?? place.querySelector<HTMLElement>("input, select, button")
   control?.focus({ preventScroll: true })
   place.scrollIntoView({ block: "nearest" })
   return true

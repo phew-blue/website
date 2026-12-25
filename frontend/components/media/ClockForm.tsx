@@ -1,8 +1,11 @@
 "use client"
 
+import { useId } from "react"
+
 import { Checkbox } from "@/brand/kit/Checkbox"
-import type { Forms } from "@/lib/media/details"
-import { Choice, Text } from "./controls"
+import { Input } from "@/brand/kit/ui/input"
+import { toDraw, whole, type Forms } from "@/lib/media/details"
+import { Choice, Text, Wrong } from "./controls"
 import { Field, messageAt } from "./field"
 import styles from "./form.module.css"
 import { LogoSizeField } from "./LogoSizeField"
@@ -20,9 +23,8 @@ const TEXTS = [
   { key: "title", label: "Title" },
   { key: "episode", label: "Episode" },
   { key: "version", label: "Version" },
-  { key: "part", label: "Part", help: "Empty lines are left off the clock." },
 ] as const
-const FORGETS = TEXTS.map(({ key }) => key)
+const FORGETS = [...TEXTS.map(({ key }) => key), "part", "parts", "allParts"] as const
 
 const LOGO_POSITIONS: { value: Forms["clock"]["logoPos"]; label: string }[] = [
   { value: "above", label: "Above the text" },
@@ -40,7 +42,7 @@ export function ClockForm() {
 
   return (
     <div className={styles.layout}>
-      <Preview request={request} sound onProblem={onProblem} />
+      <Preview request={toDraw(request, options)} sound onProblem={onProblem} />
       <div className={styles.form}>
         <Field name="details.seconds">
           <NumberText
@@ -87,6 +89,12 @@ export function ClockForm() {
             <Text {...props} value={form[key]} onChange={(text) => change({ [key]: text })} error={messageAt(problem, `details.${key}`)} />
           </Field>
         ))}
+        <Part
+          {...form}
+          onChange={change}
+          isSet={request.parts !== undefined}
+          wrong={messageAt(problem, "details.part") ?? messageAt(problem, "parts")}
+        />
         <LogoSizeField value={form.logoSize} onChange={(logoSize) => change({ logoSize })} problem={problem} />
         {form.logoSize !== "none" && (
           <Field name="details.logoPos">
@@ -103,5 +111,56 @@ export function ClockForm() {
         <MakeVideo request={request} check={check} onProblem={onProblem} />
       </div>
     </div>
+  )
+}
+
+interface PartProps extends Pick<Forms["clock"], "part" | "parts" | "allParts"> {
+  onChange: (what: Partial<Forms["clock"]>) => void
+  /** Whether all the parts are to be made. Then it doesn't matter which one this is. */
+  isSet: boolean
+  wrong: string | undefined
+}
+
+/** Which part of the programme it is, and of how many, or that it is for all of them. */
+function Part({ part, parts, allParts, onChange, isSet, wrong }: PartProps) {
+  const { options } = useMedia()
+  const [fewest, most] = options.limits.parts
+  const id = useId()
+  const isGood = (typed: string) => whole(typed) >= fewest && whole(typed) <= most
+  const isSecondWrong = isSet || (isGood(part) && !isGood(parts))
+
+  const box = (key: "part" | "parts", label: string, isWrong: boolean) => (
+    <Input
+      type="text"
+      inputMode="numeric"
+      autoComplete="off"
+      aria-label={label}
+      value={key === "part" ? part : parts}
+      onChange={(e) => onChange({ [key]: e.target.value })}
+      className="min-h-tap w-col-num"
+      {...(wrong && isWrong && { "aria-invalid": true, "aria-describedby": `${id}-wrong` })}
+    />
+  )
+  return (
+    <Field name={isSet ? "parts" : "details.part"}>
+      <div role="group" aria-labelledby={id} aria-describedby={`${id}-help`} className="flex flex-col gap-s1">
+        <p id={id}>Part</p>
+        <div className="flex items-center gap-s2">
+          {!isSet && <>{box("part", "Part", !isSecondWrong)}<span aria-hidden>of</span></>}
+          {box("parts", "Number of parts", isSecondWrong)}
+          {isSet && <span aria-hidden className="text-sm text-text-muted">parts</span>}
+        </div>
+        <p id={`${id}-help`} className="text-sm text-text-muted">Empty lines are left off the clock.</p>
+      </div>
+      {wrong && <Wrong id={`${id}-wrong`}>{wrong}</Wrong>}
+      {whole(parts) >= 2 && (
+        <Checkbox
+          className="min-h-tap items-center"
+          label={`Make all ${whole(parts)} parts`}
+          checked={allParts}
+          onChange={(all) => onChange({ allParts: all })}
+        />
+      )}
+    </Field>
   )
 }

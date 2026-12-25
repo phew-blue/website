@@ -11,12 +11,14 @@ const isObject = (v: unknown): v is object => typeof v === "object" && v !== nul
 export function useForm<K extends Kind>(kind: K, forgets: readonly (keyof Forms[K])[] = []) {
   const { options } = useMedia()
   const key = `media.${kind}`
-  const [form, setForm] = useState(() => restore(kind, load(key, isObject), options))
+  const without = (what: object) => Object.fromEntries(Object.entries(what).filter(([field]) => !forgets.includes(field as keyof Forms[K])))
+  // An older page may have remembered more.
+  const [form, setForm] = useState(() => restore(kind, without(load(key, isObject) ?? {}), options))
 
   const change = (what: Partial<Forms[K]>) => {
     const next = { ...form, ...what }
     setForm(next)
-    save(key, Object.fromEntries(Object.entries(next).filter(([field]) => !forgets.includes(field as keyof Forms[K]))))
+    save(key, without(next))
   }
   return [form, change] as const
 }

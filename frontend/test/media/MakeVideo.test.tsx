@@ -5,13 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Field, type Problem } from "@/components/media/field"
 import { MakeVideo } from "@/components/media/MakeVideo"
 import { MediaShell, useMedia } from "@/components/media/MediaShell"
-import type { Estimate, JobRequest } from "@/lib/media/types"
+import type { Estimate, FormRequest, JobRequest } from "@/lib/media/types"
 import { evs } from "./options"
 import { fakeService, refuses, settled } from "./service"
 
 const ident = (name = "Red"): JobRequest => ({ kind: "ident", details: { name, tracks: 8 }, output: evs })
 const estimate = (change: Partial<Estimate> = {}): Estimate =>
   ({ bytes: 135e6, seconds: 60, warn: false, fits: true, startAt: null, ...change })
+/** Every part of a programme. */
+const set = { kind: "clock", details: { seconds: 30, title: "Show" }, output: evs, parts: 3 } satisfies FormRequest
 const SIGNED_OUT = "You've been signed out."
 const DOWN = "The video service isn't answering."
 
@@ -36,7 +38,7 @@ let jobs: ReturnType<typeof useMedia>["jobs"]
 const onProblem = vi.fn((p: Problem | null) => { problem = p })
 beforeEach(() => { problem = null; onProblem.mockClear() })
 
-function Inside({ request, wrong }: { request: JobRequest; wrong: Problem | null }) {
+function Inside({ request, wrong }: { request: FormRequest; wrong: Problem | null }) {
   ({ jobs } = useMedia())
   return (
     <>
@@ -45,18 +47,18 @@ function Inside({ request, wrong }: { request: JobRequest; wrong: Problem | null
     </>
   )
 }
-const page = (request: JobRequest, wrong: Problem | null = null) =>
+const page = (request: FormRequest, wrong: Problem | null = null) =>
   <MediaShell current="idents"><Inside request={request} wrong={wrong} /></MediaShell>
-async function open(request = ident(), wrong: Problem | null = null) {
+async function open(request: FormRequest = ident(), wrong: Problem | null = null) {
   const { rerender } = render(page(request, wrong))
   await settled()
-  return (next: JobRequest, nextWrong: Problem | null = null) => rerender(page(next, nextWrong))
+  return (next: FormRequest, nextWrong: Problem | null = null) => rerender(page(next, nextWrong))
 }
 const wait = async (ms: number) => {
   await act(() => vi.advanceTimersByTimeAsync(ms))
   await settled()
 }
-const button = () => screen.getByRole<HTMLButtonElement>("button", { name: /^(Make video|Sending…)$/ })
+const button = () => screen.getByRole<HTMLButtonElement>("button", { name: /^(Make video|Make \d+ videos|Sending…)$/ })
 /** Marked as off, but not disabled, which would drop the focus. */
 const isOff = () => {
   expect(button().disabled).toBe(false)
@@ -124,6 +126,19 @@ describe("the estimate", () => {
     await wait(400)
     expect(screen.getByText(line)).toBeTruthy()
     expect(isOff()).toBe(false)
+  })
+
+  it("is for the whole of a set", async () => {
+    service.replies["POST /estimate"] = estimate({ bytes: 27e9, seconds: 840, warn: true })
+    const change = await open(set)
+    await wait(400)
+    expect(service.sent("/estimate")).toEqual([set])
+    expect(screen.getByText("These files are big: about 27 GB. Takes about 14 minutes.")).toBeTruthy()
+    service.replies["POST /estimate"] = estimate({ fits: false })
+    change({ ...set, parts: 20 })
+    await wait(400)
+    expect(screen.getByRole("alert").textContent).toBe("There isn't room for these files.")
+    expect(isOff()).toBe(true)
   })
 
   it("holds the button back while there is no room", async () => {
@@ -195,6 +210,40 @@ describe("the estimate", () => {
     await comeBack()
     await wait(400)
     expect(screen.getByText("About 135 MB. Takes about 1 minute.")).toBeTruthy()
+  })
+})
+
+describe("making a set", () => {
+  const jobs3 = (state: string) => [1, 2, 3].map((n) => (
+    { id: `p${n}`, title: "Show", state, set: { id: "s", count: 3 }, request: { kind: "clock", details: { title: "Show", part: `${n} of 3` }, output: evs } }))
+
+  it("sends one request for a double tap, and has every part on the list", async () => {
+    service.replies["POST /sets"] = { id: "s", jobs: jobs3("waiting") }
+    const change = await open()
+    expect(button().textContent).toBe("Make video")
+    change(set)
+    expect(button().textContent).toBe("Make 3 videos")
+    await make()
+    await make()
+    expect([service.sent("/sets"), service.sent("/jobs")]).toEqual([[set], []])
+    expect(jobs.list.map((j) => j.id)).toEqual(["p1", "p2", "p3"])
+    expect(screen.getByText("Making “Show”.")).toBeTruthy()
+    // As long as there is any of it to make.
+    const [first, ...rest] = jobs3("ready")
+    service.replies["GET /jobs"] = { jobs: [{ ...first, state: "drawing" }, ...rest], cleared: [] }
+    await wait(1000)
+    expect(screen.getByText("Making “Show”.")).toBeTruthy()
+    service.replies["GET /jobs"] = { jobs: jobs3("ready"), cleared: [] }
+    await wait(1000)
+    expect(screen.queryByText("Making “Show”.")).toBeNull()
+  })
+
+  it("shows why it was refused", async () => {
+    service.replies["POST /sets"] = refuses("Six videos are already waiting.", { code: "queue_full", status: 429 })
+    await open(set)
+    await make()
+    expect(screen.getByRole("alert").textContent).toBe("Six videos are already waiting.")
+    expect(jobs.list).toEqual([])
   })
 })
 

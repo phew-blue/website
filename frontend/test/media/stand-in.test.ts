@@ -3,6 +3,7 @@ import type { Server } from "node:http"
 import type { AddressInfo } from "node:net"
 import os from "node:os"
 import path from "node:path"
+import { crc32 } from "node:zlib"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { api } from "@/lib/media/api"
@@ -111,6 +112,7 @@ const jobShape = {
   createdAt: "2026-12-24T12:00:00Z",
   estimate: { bytes: number, seconds: number },
   startAt: null,
+  set: null,
   request: ident,
 }
 const unfinished = { ...jobShape, finishedAt: null, file: null, preview: null, error: null }
@@ -137,7 +139,7 @@ describe("reading", () => {
       presets: expect.any(Array),
       looks: [{ id: "numbers", label: text }, { id: "bar", label: text }, { id: "face", label: text }],
       colours: expect.any(Array),
-      limits: { waiting: 6, warnBytes: 10_000_000_000, countdownSeconds: [5, 3600], clockSeconds: [10, 60], barsSeconds: [5, 120], tracks: [1, 16] },
+      limits: { waiting: 6, warnBytes: 10_000_000_000, countdownSeconds: [5, 3600], clockSeconds: [10, 60], barsSeconds: [5, 120], tracks: [1, 16], parts: [1, 20] },
     })
     const each = (items: unknown[], shape: object) => {
       expect(items.length).toBeGreaterThan(1)
@@ -212,7 +214,7 @@ describe("reading", () => {
   })
 
   it.each(["/library/none.mxf", "/library/none/preview", "/jobs/0000000000000000", "/jobs/0000000000000000/file",
-    "/jobs/0000000000000000/preview", "/none", "/draw", "/draw/none", "/constructor", ""])("has no %s", async (url) => {
+    "/jobs/0000000000000000/preview", "/sets/0000000000000000/file", "/none", "/draw", "/draw/none", "/constructor", ""])("has no %s", async (url) => {
     await refusal(await v1(url), 404, "not_found")
   })
 
@@ -349,6 +351,237 @@ describe("making a video", () => {
     const id = await make()
     await refusal(await v1(`/jobs/${id}/file`), 409, "not_ready")
     await refusal(await v1(`/jobs/${id}/preview`), 409, "not_ready")
+  })
+})
+
+describe("a set", () => {
+  const show = { ...ident, kind: "clock", details: { seconds: 30, title: "Show" }, parts: 3 }
+  const makeSet = async (body: unknown = show): Promise<{ id: string; jobs: { id: string }[] }> => {
+    const reply = await post("/sets", body)
+    expect(reply.status).toBe(202)
+    return reply.json()
+  }
+  const removeSet = (id: string, headers: Record<string, string> = { Origin: base }) => v1(`/sets/${id}`, headers, "DELETE")
+  const states = (ids: string[]) => Promise.all(ids.map(async (id) => (await job(id)).state))
+  const ids = (jobs: { id: string }[]) => jobs.map((j) => j.id)
+  const listed = async () => ids((await list()).jobs)
+
+  it("is a job for each part, made in turn", async () => {
+    const reply = await post("/sets", show)
+    expect(reply.status).toBe(202)
+    expect(reply.headers.get("cache-control")).toBe("private, no-store")
+    const { id, jobs, ...rest } = await reply.json()
+    expect(rest).toEqual({})
+    expect(id).toMatch(/^[0-9a-f]{16}$/)
+    const { parts: _, ...clock } = show
+    expect(jobs).toStrictEqual([1, 2, 3].map((n) => ({
+      ...unfinished,
+      kind: "clock",
+      summary: "1080 50i, XDCAM HD422, 30 seconds",
+      title: "Show",
+      state: "waiting",
+      position: n,
+      progress: null,
+      set: { id, count: 3 },
+      request: { ...clock, details: { ...clock.details, part: `${n} of 3` } },
+    })))
+    // Newest first, as ever.
+    expect(await listed()).toEqual(ids(jobs).reverse())
+    pass(10)
+    expect(await states(ids(jobs))).toEqual(["ready", "sound", "waiting"])
+    pass(18)
+    expect(await states(ids(jobs))).toEqual(["ready", "ready", "ready"])
+    const names = await Promise.all(ids(jobs).map(async (one) => (await job(one)).file.name))
+    expect(names).toEqual([1, 2, 3].map((n) => `show-part-${n}-of-3-1080-50i-xdcam.mxf`))
+  })
+
+  it("has an estimate for all of it", async () => {
+    const { parts: _, ...one } = show
+    const [single, all] = await Promise.all([one, show].map(async (body) => (await post("/estimate", body)).json()))
+    expect(all).toStrictEqual({ ...single, bytes: single.bytes * 3, seconds: single.seconds * 3 })
+  })
+
+  it.each<[field: string, unknown]>([
+    ["parts", { ...show, parts: 1 }],
+    ["parts", { ...show, parts: 21 }],
+    ["parts", { ...show, parts: "3" }],
+    ["parts", { ...show, parts: 2.5 }],
+    ["parts", { ...show, parts: null }],
+    ["kind", { ...ident, parts: 3 }],
+    ["details.part", { ...show, details: { ...show.details, part: "1 of 3" } }],
+    ["details.seconds", { ...show, details: { seconds: 5 } }],
+    ["details", { ...show, details: undefined }],
+    ["output.rate", { ...show, output: { ...show.output, rate: "49i" } }],
+    ["set", { ...show, set: "0000000000000000" }],
+  ])("is refused for %s", async (field, body) => {
+    await refusal(await post("/sets", body), 400, "invalid", field)
+    await refusal(await post("/estimate", body), 400, "invalid", field)
+    expect(await listed()).toEqual([])
+  })
+
+  it("needs its number of parts, which a single job doesn't take", async () => {
+    await refusal(await post("/sets", { ...show, parts: undefined }), 400, "invalid", "parts")
+    await refusal(await post("/jobs", show), 400, "invalid", "parts")
+  })
+
+  it("is made whole or not at all", async () => {
+    await refusal(await post("/sets", show, { Cookie: "standin=nospace" }), 507, "no_space")
+    await refusal(await post("/sets", show, { Origin: "https://example.com" }), 403, "forbidden")
+    for (let i = 0; i < 6; i++) await make()
+    await refusal(await post("/sets", show), 429, "queue_full")
+    expect(await listed()).toHaveLength(6)
+  })
+
+  it("counts as one that waits, for as long as any of it does", async () => {
+    await makeSet()
+    for (let i = 0; i < 5; i++) await make()
+    await refusal(await post("/jobs", ident), 429, "queue_full")
+    pass(10)
+    await refusal(await post("/jobs", ident), 429, "queue_full")
+    // Now its last part is being made.
+    pass(9)
+    await make()
+  })
+
+  it("is deleted at once, whatever its parts are doing", async () => {
+    const other = await make()
+    const { id, jobs } = await makeSet()
+    const after = await make()
+    pass(22)
+    expect(await states(ids(jobs))).toEqual(["ready", "drawing", "waiting"])
+    await refusal(await removeSet(id, {}), 403, "forbidden")
+    const gone = await removeSet(id)
+    expect([gone.status, await gone.text(), gone.headers.get("cache-control")]).toEqual([204, "", "private, no-store"])
+    expect(await listed()).toEqual([after, other])
+    expect((await job(after)).state).toBe("sound")
+    await refusal(await removeSet(id), 404, "not_found")
+  })
+
+  it("carries on without a part that was deleted, down to the last", async () => {
+    const { id, jobs: [first, second, third] } = await makeSet()
+    await remove(second.id)
+    expect(await listed()).toEqual([third.id, first.id])
+    expect((await job(third.id)).set).toEqual({ id, count: 3 })
+    await remove(first.id)
+    await refusal(await v1(`/sets/${id}/file`), 409, "not_ready")
+    pass(10)
+    expect((await v1(`/sets/${id}/file`)).status).toBe(200)
+    await remove(third.id)
+    await refusal(await v1(`/sets/${id}/file`), 404, "not_found")
+  })
+
+  describe("with a failed part", () => {
+    const failed = async () => {
+      const { id, jobs } = await makeSet()
+      pass(19)
+      await v1("/me?standin=restart")
+      expect(await states(ids(jobs))).toEqual(["ready", "ready", "failed"])
+      return { id, jobs, last: await job(jobs[2].id) }
+    }
+
+    it("takes a new one in its place", async () => {
+      const { id, jobs, last } = await failed()
+      await refusal(await v1(`/sets/${id}/file`), 409, "not_ready")
+      const reply = await post("/jobs", { ...last.request, set: id })
+      expect(reply.status).toBe(202)
+      const again = await reply.json()
+      expect(again).toMatchObject({ state: "waiting", set: { id, count: 3 } })
+      expect(again.request).toStrictEqual(last.request)
+      expect(await listed()).toEqual([again.id, jobs[1].id, jobs[0].id])
+      pass(10)
+      expect((await v1(`/sets/${id}/file`)).status).toBe(200)
+    })
+
+    it("takes nothing else", async () => {
+      const { id, last } = await failed()
+      const at = (part: string) => ({ ...last.request, details: { ...last.request.details, part }, set: id })
+      await refusal(await post("/jobs", at("1 of 3")), 400, "invalid", "set")
+      await refusal(await post("/jobs", at("4 of 4")), 400, "invalid", "set")
+      await refusal(await post("/jobs", { ...last.request, set: 5 }), 400, "invalid", "set")
+      await refusal(await post("/jobs", { ...last.request, set: "0000000000000000" }), 404, "not_found")
+      expect(await listed()).toHaveLength(3)
+    })
+  })
+
+  describe("in one file", () => {
+    const ready = async () => {
+      const { id, jobs } = await makeSet()
+      pass(28)
+      return { url: `/sets/${id}/file`, jobs }
+    }
+
+    /** The files in a ZIP, read from the index at its end as an unzip does, with every field checked on the way. */
+    const unzip = (zip: Buffer) => {
+      const end = zip.length - 22
+      expect(zip.readUInt32LE(end)).toBe(0x06054b50)
+      const [count, size, start] = [zip.readUInt16LE(end + 10), zip.readUInt32LE(end + 12), zip.readUInt32LE(end + 16)]
+      expect([zip.readUInt16LE(end + 8), start + size, zip.readUInt16LE(end + 20)]).toEqual([count, end, 0])
+      let at = start
+      let next = 0
+      const files = Array.from({ length: count }, () => {
+        expect(zip.readUInt32LE(at)).toBe(0x02014b50)
+        const nameEnd = at + 46 + zip.readUInt16LE(at + 28)
+        const name = zip.toString("latin1", at + 46, nameEnd)
+        const local = zip.readUInt32LE(at + 42)
+        expect([local, zip.readUInt32LE(local)]).toEqual([next, 0x04034b50])
+        // From the version to the length of the name, both places say the same.
+        expect(zip.toString("hex", local + 4, local + 30)).toBe(zip.toString("hex", at + 6, at + 32))
+        const from = local + 30 + name.length
+        expect(zip.toString("latin1", local + 30, from)).toBe(name)
+        const length = zip.readUInt32LE(at + 24)
+        const data = zip.subarray(from, from + length)
+        // Stored, so as long as it was.
+        expect([zip.readUInt16LE(at + 10), zip.readUInt32LE(at + 20), zip.readUInt32LE(at + 16)]).toEqual([0, length, crc32(data)])
+        next = from + length
+        at = nameEnd
+        return { name, data: data.toString("base64") }
+      })
+      expect([at, next]).toEqual([end, start])
+      return files
+    }
+
+    it("is a ZIP of every part, stored as it is", async () => {
+      const { url, jobs } = await ready()
+      const reply = await v1(url)
+      expect(Object.fromEntries(reply.headers)).toMatchObject({
+        "content-type": "application/zip",
+        "content-disposition": 'attachment; filename="show-3-parts-1080-50i-xdcam.zip"',
+        "accept-ranges": "bytes",
+        "cache-control": "private, no-store",
+      })
+      const files = await Promise.all(ids(jobs).map(async (id) => {
+        const { file } = await job(id)
+        return { name: file.name, data: Buffer.from(await (await get(file.url)).arrayBuffer()).toString("base64") }
+      }))
+      expect(unzip(Buffer.from(await reply.arrayBuffer()))).toEqual(files)
+    })
+
+    it("can be asked for in pieces, later too", async () => {
+      const { url } = await ready()
+      const whole = await v1(url)
+      const all = Buffer.from(await whole.arrayBuffer())
+      pass(60)
+      const rest = await v1(url, { Range: "bytes=1000-", "If-Range": whole.headers.get("etag")! })
+      expect([rest.status, rest.headers.get("content-range")]).toEqual([206, `bytes 1000-${all.length - 1}/${all.length}`])
+      expect(Buffer.from(await rest.arrayBuffer()).equals(all.subarray(1000))).toBe(true)
+      const head = await v1(url, {}, "HEAD")
+      expect([head.headers.get("content-length"), await head.text()]).toEqual([String(all.length), ""])
+    })
+  })
+
+  it("is one of the fifteen that are kept, and cleared as one", async () => {
+    await makeSet({ ...show, parts: 20 })
+    pass(181)
+    for (let i = 0; i < 14; i++) {
+      await make()
+      pass(10)
+    }
+    expect(await listed()).toHaveLength(34)
+    await make()
+    pass(10)
+    const { jobs, cleared } = await list()
+    expect(jobs).toHaveLength(15)
+    expect(cleared).toStrictEqual([{ title: "Show", at: DATE, reason: "count" }])
   })
 })
 
@@ -916,6 +1149,12 @@ describe("with the pages' own code", () => {
         await api.remove(made.id)
       }
     }
+    const parts = toRequest("clock", { ...defaults("clock"), parts: "3", allParts: true }, options.presets[0].output)
+    expect(check(parts, options)).toBeNull()
+    expect((await api.estimate(parts)).fits).toBe(true)
+    const set = await api.makeSet(parts)
+    expect(set.jobs.map((j) => check(j.request, options))).toEqual([null, null, null])
+    await api.removeSet(set.id)
     expect(await api.jobs()).toEqual({ jobs: [], cleared: [] })
     expect((await api.library()).groups).not.toEqual([])
     expect((await api.me()).user).not.toBe("")
@@ -923,6 +1162,7 @@ describe("with the pages' own code", () => {
 
   it("is refused, down and signed out as the pages know it", async () => {
     await expect(api.remove("0000000000000000")).rejects.toMatchObject({ kind: "refused", code: "not_found" })
+    await expect(api.removeSet("0000000000000000")).rejects.toMatchObject({ kind: "refused", code: "not_found" })
     const switched = (to: string) => vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
       realFetch(base + url, { ...init, headers: { ...init.headers, Origin: base, Cookie: `standin=${to}` } }))
     switched("down")

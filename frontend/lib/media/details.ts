@@ -1,4 +1,4 @@
-import type { ClockDetails, CountdownDetails, IdentDetails, JobRequest, Kind, LogoSize, Options, Output } from "./types"
+import type { ClockDetails, CountdownDetails, FormRequest, IdentDetails, JobRequest, Kind, LogoSize, Options, Output } from "./types"
 import { plural } from "./when"
 
 /*
@@ -26,7 +26,11 @@ export interface Forms {
     title: string
     episode: string
     version: string
+    /** Which part it is, and how many there are, as typed. */
     part: string
+    parts: string
+    /** Whether to make all of them. Counts only from two. */
+    allParts: boolean
     logoSize: LogoSize
     logoPos: NonNullable<ClockDetails["logoPos"]>
   }
@@ -52,6 +56,8 @@ const DEFAULTS: Forms = {
     episode: "",
     version: "",
     part: "",
+    parts: "",
+    allParts: false,
     logoSize: "m",
     logoPos: "below",
   },
@@ -121,12 +127,12 @@ export function autoColour(name: string, colours: Options["colours"]): string {
 /** The longest each text may be, in characters. */
 const LONGEST: Record<Kind, Record<string, number>> = {
   ident: { name: 24, say: 60 },
-  clock: { id: 40, title: 80, episode: 80, version: 60, part: 40 },
+  clock: { id: 40, title: 80, episode: 80, version: 60 },
   countdown: { title: 80 },
 }
 
 /** The first thing wrong with a request, or null. */
-export function check(req: JobRequest, options: Options): { field: string; message: string } | null {
+export function check(req: FormRequest, options: Options): { field: string; message: string } | null {
   const problem = (field: string, message: string) => ({ field, message })
   const within = (v: number | undefined, [min, max]: [number, number]) =>
     v === undefined || (Number.isInteger(v) && v >= min && v <= max)
@@ -153,6 +159,9 @@ export function check(req: JobRequest, options: Options): { field: string; messa
       if (!within(req.details.barsSeconds, limits.barsSeconds)) {
         return problem("details.barsSeconds", `Between ${shortest} and ${longest} seconds.`)
       }
+      if (!within(req.parts, limits.parts)) return problem("parts", betweenParts(limits.parts))
+      const wrong = req.details.part !== undefined && wrongPart(req.details.part, limits.parts)
+      if (wrong) return problem("details.part", wrong)
       break
     }
     case "countdown": {
@@ -178,6 +187,18 @@ export function check(req: JobRequest, options: Options): { field: string; messa
   return null
 }
 
+const betweenParts = ([min, max]: [number, number]) => `Between ${min} and ${max} parts.`
+
+/** What is wrong with a part like "1 of 3", if anything. */
+function wrongPart(line: string, limits: [number, number]): string | undefined {
+  const [min, max] = limits
+  const typed = /^(.*) of (.*)$/.exec(line)?.slice(1) ?? [line, ""]
+  if (typed.includes("")) return "Fill in both boxes."
+  const [part, parts] = typed.map(whole)
+  if (!(part >= min && parts >= min && parts <= max)) return betweenParts(limits)
+  if (part > parts) return parts === 1 ? "There is only 1 part." : `There are only ${parts} parts.`
+}
+
 /** 5 seconds, 60 minutes */
 const length = (seconds: number) => (seconds % 60 ? plural(seconds, "second") : plural(seconds / 60, "minute"))
 
@@ -193,7 +214,16 @@ const text = <K extends string>(key: K, value: string | undefined): { [P in K]?:
   value?.trim() ? ({ [key]: value.trim() } as { [P in K]?: string }) : {}
 
 /** The number typed. Anything else is NaN, for check to refuse. */
-const whole = (v: number | string) => (typeof v === "number" ? v : /^\s*\d+\s*$/.test(v) ? Number(v) : NaN)
+export const whole = (v: number | string) => (typeof v === "number" ? v : /^\s*\d+\s*$/.test(v) ? Number(v) : NaN)
+
+/** Whether a clock is for every part of its programme. */
+const isForAll = (f: Forms["clock"]) => f.allParts && whole(f.parts) >= 2
+
+/** "1 of 3", or what there is of it while the boxes are half filled in, for check to refuse. */
+function partLine({ part, parts }: Forms["clock"]): string {
+  const typed = [part, parts].map((s) => (Number.isNaN(whole(s)) ? s.trim() : String(whole(s))))
+  return typed.some(Boolean) ? typed.join(" of ") : ""
+}
 
 const toDetails = {
   ident: (f: Forms["ident"]): IdentDetails => ({
@@ -213,7 +243,8 @@ const toDetails = {
     ...text("title", f.title),
     ...text("episode", f.episode),
     ...text("version", f.version),
-    ...text("part", f.part),
+    // Not trimmed: that would hide an empty box.
+    ...(!isForAll(f) && partLine(f) ? { part: partLine(f) } : {}),
     logoSize: f.logoSize,
     logoPos: f.logoPos,
   }),
@@ -228,7 +259,7 @@ const toDetails = {
 }
 
 /** What to ask the service for. The service refuses fields it doesn't know, so only its own are sent. */
-export function toRequest<K extends Kind>(kind: K, form: Forms[K], output: Output): JobRequest {
+export function toRequest<K extends Kind>(kind: K, form: Forms[K], output: Output): FormRequest {
   const { size, rate, codec, wrap, channels, layout, bits, level } = output
   const details = (toDetails[kind] as (f: Forms[K]) => JobRequest["details"])(form)
   // To a time, the service works the timecode out from the time.
@@ -237,7 +268,15 @@ export function toRequest<K extends Kind>(kind: K, form: Forms[K], output: Outpu
     kind,
     details,
     output: { size, rate, codec, wrap, channels, layout, bits, level, ...(toTime ? {} : text("tc", output.tc)) },
-  } as JobRequest
+    ...("allParts" in form && isForAll(form) ? { parts: whole(form.parts) } : {}),
+  } as FormRequest
+}
+
+/** What to draw of a request: the first part of a set, and a part only once it is right. */
+export function toDraw({ parts, ...req }: FormRequest, options: Options): JobRequest {
+  if (req.kind !== "clock") return req
+  const { part = parts && `1 of ${parts}`, ...details } = req.details
+  return { ...req, details: { ...details, ...(part && !wrongPart(part, options.limits.parts) ? { part } : {}) } }
 }
 
 /**
