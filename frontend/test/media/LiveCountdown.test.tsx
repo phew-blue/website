@@ -11,11 +11,29 @@ const NOW = Date.parse("2027-01-10T18:00:00.000Z")
 const live = { target: NOW + 600_000, startedAt: NOW, until: "18:10", title: "Kick-off", look: "bar", logoSize: "m" }
 
 let browser: ReturnType<typeof fakeBrowser>
-let request: ReturnType<typeof vi.fn>
+let request: ReturnType<typeof vi.fn<(type: string) => Promise<Lock>>>
+/** What the browser gives for keeping the screen on. It can take it back. */
+class Lock extends EventTarget {
+  released = false
+  async release() {
+    if (this.released) return
+    this.released = true
+    this.dispatchEvent(new Event("release"))
+  }
+}
+let locks: Lock[]
+const give = async () => {
+  const lock = new Lock()
+  locks.push(lock)
+  return lock
+}
+const refuse = async (): Promise<Lock> => { throw new DOMException("no", "NotAllowedError") }
+const held = () => locks.filter((l) => !l.released).length
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: NOW })
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"], now: NOW })
   browser = fakeBrowser()
-  request = vi.fn(async () => ({ released: false, release: vi.fn(async () => {}) }))
+  locks = []
+  request = vi.fn(give)
   vi.stubGlobal("fetch", vi.fn())
   Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request } })
 })
@@ -169,6 +187,14 @@ describe("the buttons", () => {
   const shown = () => bar().dataset.shown === "true"
   const move = (x: number, pointerType = "mouse") => fireEvent(window, Object.assign(new Event("pointermove"), { pointerType, screenX: x, screenY: 0 }))
 
+  it("come with a tap even if that never gets past the page itself", async () => {
+    // An iPhone sends a click only to what listens for it below the body.
+    await open()
+    document.body.addEventListener("click", (e) => e.stopPropagation(), { once: true })
+    fireEvent.click(picture())
+    expect(shown()).toBe(true)
+  })
+
   it.each<[string, () => void]>([
     ["a tap on the picture", () => fireEvent.click(picture())],
     ["a key", () => fireEvent.keyDown(window, { key: "a" })],
@@ -223,6 +249,17 @@ describe("the buttons", () => {
     expect(screen.getByRole("link", { name: "Close" }).getAttribute("href")).toBe("/media/countdown/")
   })
 
+  it("aren't kept there by the press on Close, for when the browser brings the page back", async () => {
+    await open()
+    const close = screen.getByRole("link", { name: "Close" })
+    close.focus()
+    window.addEventListener("click", (e) => e.preventDefault(), { once: true }) // jsdom can't go there
+    fireEvent.click(close)
+    expect(document.activeElement).toBe(document.body)
+    await wait(3000)
+    expect(shown()).toBe(false)
+  })
+
   it("have no full screen where there is none", async () => {
     await open()
     expect(screen.queryByRole("button")).toBeNull()
@@ -263,13 +300,119 @@ describe("the buttons", () => {
 })
 
 describe("keeping the screen on", () => {
+  const LINE = "Tap to keep the screen on."
+  const shown = () => screen.getByRole("link", { name: "Close" }).parentElement!.dataset.shown === "true"
+  const tap = async () => {
+    fireEvent.click(picture())
+    await wait(0)
+  }
+
   it("is asked for, and again when the page is back", async () => {
     await open()
     expect(request.mock.calls).toEqual([["screen"]])
+    expect([shown(), screen.queryByText(LINE)]).toEqual([false, null])
     browser.hide(true)
+    await act(() => locks[0].release())
     expect(request).toHaveBeenCalledTimes(1)
     browser.hide(false)
+    await wait(0)
     expect(request).toHaveBeenCalledTimes(2)
+    expect(held()).toBe(1)
+  })
+
+  it("isn't asked for by a tap while it is on already", async () => {
+    await open()
+    await tap()
+    fireEvent.keyDown(window, { key: "a" })
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it.each<[string, () => void]>([
+    ["tap", () => fireEvent.click(picture())], ["key", () => fireEvent.keyDown(window, { key: "a" })],
+  ])("needs a %s first on some phones, and says so once", async (_, act) => {
+    request.mockImplementation(refuse)
+    await open()
+    expect([shown(), screen.getByText(LINE).closest("[data-shown]")]).toEqual([true, screen.getByRole("link", { name: "Close" }).parentElement])
+    request.mockImplementation(give)
+    act()
+    await wait(0)
+    expect(held()).toBe(1)
+    expect(screen.queryByText(LINE)).toBeNull()
+    expect(request).toHaveBeenCalledTimes(2)
+  })
+
+  it("is asked for at every tap when it is always refused, without saying so again", async () => {
+    request.mockImplementation(refuse)
+    await open()
+    await wait(2999)
+    expect([shown(), screen.queryByText(LINE) !== null]).toEqual([true, true])
+    await wait(1)
+    expect([shown(), screen.queryByText(LINE)]).toEqual([false, null])
+    for (const times of [2, 3]) {
+      await tap()
+      expect(request).toHaveBeenCalledTimes(times)
+      expect([shown(), screen.queryByText(LINE)]).toEqual([true, null])
+    }
+    browser.hide(true)
+    browser.hide(false)
+    await wait(3000)
+    expect(request).toHaveBeenCalledTimes(4)
+    expect([shown(), screen.queryByText(LINE)]).toEqual([false, null])
+  })
+
+  it("is asked for again when it is taken back while the page is seen", async () => {
+    await open()
+    await wait(5000)
+    await act(() => locks[0].release())
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(held()).toBe(1)
+    request.mockImplementation(refuse)
+    await wait(5000)
+    await act(() => locks[1].release())
+    expect(request).toHaveBeenCalledTimes(3)
+    // Nobody is told: it isn't the start any more.
+    expect(shown()).toBe(false)
+    request.mockImplementation(give)
+    await tap()
+    expect(held()).toBe(1)
+  })
+
+  it("isn't asked for over and over when it is taken back at once", async () => {
+    request.mockImplementation(async () => {
+      const lock = await give()
+      setTimeout(() => void lock.release(), 0)
+      return lock
+    })
+    await open()
+    await wait(500)
+    expect(request).toHaveBeenCalledTimes(1)
+    await tap()
+    expect(request).toHaveBeenCalledTimes(2)
+  })
+
+  it("is never asked for twice at once, but once more after a tap in the meantime", async () => {
+    const answers: { yes: (l: Lock) => void; no: (e: Error) => void }[] = []
+    request.mockImplementation(() => new Promise<Lock>((yes, no) => { answers.push({ yes, no }) }))
+    await open()
+    await tap()
+    await tap()
+    expect(answers).toHaveLength(1)
+    await act(async () => answers[0].no(new DOMException("no", "NotAllowedError")))
+    expect(answers).toHaveLength(2)
+    expect(screen.queryByText(LINE)).toBeNull()
+    const lock = await give()
+    await act(async () => answers[1].yes(lock))
+    await tap()
+    expect(answers).toHaveLength(2)
+  })
+
+  it("says nothing where there is no such thing", async () => {
+    Reflect.deleteProperty(navigator, "wakeLock")
+    await open()
+    await tap()
+    expect(screen.queryByText(LINE)).toBeNull()
+    await wait(3000)
+    expect(shown()).toBe(false)
   })
 
   it.each(["refused", "missing"])("changes nothing when it is %s", async (how) => {
@@ -279,6 +422,65 @@ describe("keeping the screen on", () => {
     await wait(1000)
     expect(drawn()).toEqual([600, 599])
     expect(screen.queryByRole("alert")).toBeNull()
+  })
+})
+
+describe("leaving for another page in the same document", () => {
+  it("leaves nothing behind", async () => {
+    const listening = new Map<string, number>()
+    const count = (by: number) => function (this: EventTarget, name: string) {
+      const where = (this as unknown) === globalThis || this === window ? "window" : this === document ? "document" : (this as Element).tagName
+      if (["window", "document", "MAIN"].includes(where)) listening.set(`${where} ${name}`, (listening.get(`${where} ${name}`) ?? 0) + by)
+    }
+    const { addEventListener: add, removeEventListener: remove } = EventTarget.prototype
+    // React's own stay on its container.
+    vi.spyOn(EventTarget.prototype, "addEventListener").mockImplementation(function (this: EventTarget, ...a) { count(1).call(this ?? window, a[0]); add.apply(this ?? window, a) })
+    vi.spyOn(EventTarget.prototype, "removeEventListener").mockImplementation(function (this: EventTarget, ...a) { count(-1).call(this ?? window, a[0]); remove.apply(this ?? window, a) })
+    store()
+    const { unmount } = render(<LiveCountdown />)
+    await browser.load()
+    fireEvent.click(picture())
+    expect(listening.get("MAIN click")).toBeGreaterThan(0)
+    listening.delete("document selectionchange") // React's, once and for all
+    unmount()
+    await wait(0)
+    expect(held()).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
+    expect([...listening].filter(([, n]) => n !== 0)).toEqual([])
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it("lets go of a lock that comes too late, and asks for no other", async () => {
+    let answer!: (l: Lock) => void
+    request.mockImplementation(() => new Promise<Lock>((resolve) => { answer = resolve }))
+    await open()
+    fireEvent.click(picture())
+    cleanup()
+    const lock = await give()
+    answer(lock)
+    await wait(0)
+    expect(lock.released).toBe(true)
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it("asks for nothing more when a refusal comes too late", async () => {
+    let refuseIt!: (e: Error) => void
+    request.mockImplementation(() => new Promise<Lock>((_, no) => { refuseIt = no }))
+    await open()
+    fireEvent.click(picture())
+    cleanup()
+    refuseIt(new DOMException("no", "NotAllowedError"))
+    await wait(0)
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it("leaves the full screen too", async () => {
+    const leave = vi.fn(async () => {})
+    Object.defineProperty(document, "exitFullscreen", { configurable: true, value: leave })
+    await open()
+    Object.defineProperty(document, "fullscreenElement", { configurable: true, value: document.documentElement })
+    cleanup()
+    expect(leave).toHaveBeenCalledTimes(1)
   })
 })
 

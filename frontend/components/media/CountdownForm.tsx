@@ -1,10 +1,11 @@
 "use client"
 
+import { useRouter } from "next/navigation"
 import { useId, useState } from "react"
 
 import { isTime, type Forms } from "@/lib/media/details"
 import { startLive } from "@/lib/media/live"
-import { Action, Choice, Text } from "./controls"
+import { Action, Choice, Text, Wrong } from "./controls"
 import { Field, messageAt } from "./field"
 import styles from "./form.module.css"
 import { LogoSizeField } from "./LogoSizeField"
@@ -53,7 +54,11 @@ export function CountdownForm() {
   const [output, setOutput] = useOutput("countdown")
   const { request, problem, onProblem, check } = useRequest("countdown", form, output)
   const toTime = form.mode === "time"
+  const router = useRouter()
   const length = useId()
+  const wrong = messageAt(problem, "details.seconds")
+  // For both boxes, as they are wrong together.
+  const about = wrong ? { "aria-invalid": true, "aria-describedby": `${length}-wrong` } : {}
 
   const type = (what: Partial<Boxes>) => {
     const next = { ...boxes, ...what }
@@ -92,19 +97,20 @@ export function CountdownForm() {
                 suffix="minutes before"
                 value={boxes.before}
                 onChange={(before) => type({ before })}
-                error={messageAt(problem, "details.seconds")}
+                error={wrong}
               />
             </Field>
           </>
         ) : (
-          <Field name="details.seconds" problem={problem}>
+          <Field name="details.seconds">
             <div role="group" aria-labelledby={length} className="flex flex-col gap-s1">
               <p id={length}>Length</p>
               <div className="flex gap-s4">
-                <NumberText label="Minutes" value={boxes.minutes} onChange={(minutes) => type({ minutes })} />
-                <NumberText label="Seconds" value={boxes.seconds} onChange={(seconds) => type({ seconds })} />
+                <NumberText label="Minutes" value={boxes.minutes} onChange={(minutes) => type({ minutes })} {...about} />
+                <NumberText label="Seconds" value={boxes.seconds} onChange={(seconds) => type({ seconds })} {...about} />
               </div>
             </div>
+            {wrong && <Wrong id={`${length}-wrong`}>{wrong}</Wrong>}
           </Field>
         )}
         <p className="text-sm text-text-muted">It has no sound. At the end it stays on 0:00 for 10 seconds.</p>
@@ -123,8 +129,15 @@ export function CountdownForm() {
         <LogoSizeField value={form.logoSize} onChange={(logoSize) => change({ logoSize })} problem={problem} />
         {toTime && isTime(form.until) && (
           <div className="flex flex-col items-start gap-s1">
-            <Action asChild>
-              <a href="/media/countdown/live/" onClick={() => startLive(form)}>Show it live</a>
+            {/* Not a link: in a new tab it would show the one before. And it stays in this document, as an iPhone
+                keeps the screen on only for a page that was tapped. Where that can't be, the router loads the page. */}
+            <Action
+              onClick={() => {
+                startLive(form)
+                router.push("/media/countdown/live/")
+              }}
+            >
+              Show it live
             </Action>
             <p className="text-sm text-text-muted">Counts down on this screen, without a file.</p>
           </div>

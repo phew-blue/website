@@ -113,6 +113,11 @@ describe("check", () => {
     const tighter = { ...options, limits: { ...options.limits, clockSeconds: [10, 20] as [number, number] } }
     expect(check(clock({ seconds: 30 }), tighter)).toEqual({ field: "details.seconds", message: "Between 10 and 20 seconds." })
     expect(check(countdown({ seconds: 4 }), options)?.message).toBe("Between 5 seconds and 60 minutes.")
+    // The box for that one takes whole minutes.
+    const before = { mode: "time", until: "19:30", seconds: 0 } as const
+    expect(check(countdown(before), options)?.message).toBe("Between 1 and 60 minutes.")
+    const other = { ...options, limits: { ...options.limits, countdownSeconds: [90, 630] as [number, number] } }
+    expect(check(countdown(before), other)?.message).toBe("Between 2 and 10 minutes.")
   })
 
   it("wants a timecode with frames the rate has", () => {

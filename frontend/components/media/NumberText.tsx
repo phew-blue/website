@@ -1,6 +1,6 @@
 import { Text, type TextProps } from "./controls"
 
-type Props = Pick<TextProps, "label" | "value" | "onChange" | "error" | "suffix">
+type Props = Pick<TextProps, "label" | "value" | "onChange" | "error" | "suffix" | "aria-invalid" | "aria-describedby">
 
 /**
  * A number as typed, for the form to check. Never corrected on the way: with

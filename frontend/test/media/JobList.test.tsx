@@ -420,6 +420,20 @@ describe("cancelling and deleting", () => {
     expect(removed()).toEqual(["Red", "Blue"])
   })
 
+  it("takes no other out for a double tap on Delete in the question", async () => {
+    canRemove("Red", "Blue")
+    await open([job("Red", "ready"), job("Blue", "waiting")])
+    await press("Delete Red")
+    await wait(500)
+    await answer("Delete")
+    await wait(499)
+    await press("Cancel Blue")
+    expect(removed()).toEqual(["Red"])
+    await wait(1)
+    await press("Cancel Blue")
+    expect(removed()).toEqual(["Red", "Blue"])
+  })
+
   it("holds back only the row it is about, which shows it", async () => {
     await open([job("Red", "waiting"), job("Blue", "waiting"), job("Old", "failed")])
     service.replies["DELETE /jobs/Red"] = "never"

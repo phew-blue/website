@@ -92,10 +92,13 @@ export function JobList() {
           onConfirm={() => {
             // Tapped on the button that asked, not here. It closes the question again.
             if (performance.now() - askedAt.current < DOUBLE_TAP) return
-            return remove(asked.id).catch((e: unknown) => {
-              if (!isRefusal(e)) report(e)
-              throw e
-            })
+            return remove(asked.id).then(
+              () => { movedAt.current = performance.now() },
+              (e: unknown) => {
+                if (!isRefusal(e)) report(e)
+                throw e
+              },
+            )
           }}
           errorMessage={e => isRefusal(e) ? why(e) : <UntilConnected>{why(e)}</UntilConnected>}
         />

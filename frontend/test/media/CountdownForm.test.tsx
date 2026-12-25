@@ -8,9 +8,13 @@ import { fakeBrowser } from "./browser"
 import { evs, phone } from "./options"
 import { fakeService, refuses, settled } from "./service"
 
+const push = vi.fn()
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }))
+
 let service: ReturnType<typeof fakeService>
 let browser: ReturnType<typeof fakeBrowser>
 beforeEach(() => {
+  push.mockReset()
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
   service = fakeService()
   service.replies["POST /estimate"] = { bytes: 135e6, seconds: 60, warn: false, fits: true, startAt: null }
@@ -40,7 +44,7 @@ const make = async () => {
   return service.sent("/jobs").at(-1)
 }
 const field = (name: string) => within(document.querySelector<HTMLElement>(`[data-field="${name}"]`)!)
-const live = () => screen.queryByRole("link", { name: "Show it live" })
+const live = () => screen.queryByRole("button", { name: "Show it live" })
 const RANGE = "Between 5 seconds and 60 minutes."
 
 describe("a length", () => {
@@ -88,6 +92,13 @@ describe("a length", () => {
     expect(field("details.seconds").getByRole("alert").textContent).toBe(RANGE)
     expect(document.activeElement).toBe(box("Minutes"))
     expect([box("Minutes").value, box("Seconds").value]).toEqual([m, s])
+    const message = field("details.seconds").getByRole("alert")
+    for (const one of [box("Minutes"), box("Seconds")]) {
+      expect([one.getAttribute("aria-invalid"), one.getAttribute("aria-describedby")]).toEqual(["true", message.id])
+    }
+    type("Minutes", "5")
+    type("Seconds", "0")
+    expect(box("Minutes").hasAttribute("aria-invalid") || box("Seconds").hasAttribute("aria-describedby")).toBe(false)
   })
 })
 
@@ -138,7 +149,7 @@ describe("to a time", () => {
     type("Counts down to", "19:30")
     type("Starts", minutes)
     expect(await make()).toBeUndefined()
-    expect(field("details.seconds").getByRole("alert").textContent).toBe(RANGE)
+    expect(field("details.seconds").getByRole("alert").textContent).toBe("Between 1 and 60 minutes.")
   })
 
   it("can be shown live once there is a time, whatever else is wrong", async () => {
@@ -147,7 +158,7 @@ describe("to a time", () => {
     expect(live()).toBeNull()
     type("Counts down to", "19:30")
     type("Starts", "")
-    expect(live()!.getAttribute("href")).toBe("/media/countdown/live/")
+    expect(live()).toBeTruthy()
     type("Counts down to", "")
     expect(live()).toBeNull()
   })
@@ -162,8 +173,13 @@ describe("to a time", () => {
     choose("Logo size", "Large")
     expect(localStorage.getItem("media.live")).toBeNull()
     vi.setSystemTime(new Date(2027, 0, 10, 19, 5, 0, 250))
-    window.addEventListener("click", (e) => e.preventDefault(), { once: true }) // jsdom can't go there
+    // Stored by the time it is there.
+    let there: string | null = null
+    push.mockImplementationOnce(() => { there = localStorage.getItem("media.live") })
     fireEvent.click(live()!)
+    // In the same document, or an iPhone wouldn't count the press as one on that page and let the screen go dark.
+    expect(push.mock.calls).toEqual([["/media/countdown/live/"]])
+    expect(there).toBe(localStorage.getItem("media.live"))
     expect(JSON.parse(localStorage.getItem("media.live")!)).toEqual({
       target: new Date(2027, 0, 10, 19, 30).getTime(),
       startedAt: new Date(2027, 0, 10, 19, 5, 0, 250).getTime(),

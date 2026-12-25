@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 import { DRAW_URL } from "@/lib/media/api"
 import { loadLive, type Live } from "@/lib/media/live"
@@ -12,11 +12,15 @@ import { useDrawing } from "./useClip"
 const SETUP = "/media/countdown/"
 /** How long the buttons stay after a tap, a key or a move of the mouse, in milliseconds. */
 const STAY = 3000
+/** A lock that the system takes back sooner than this, in milliseconds, isn't asked for again by itself. */
+const BRIEF = 1000
 
 /**
  * The countdown that was started last, as large as the screen allows. It may
  * run for hours with nobody near, so once the drawing page is there it needs
- * nothing more, and nothing but the buttons ever comes over the picture.
+ * nothing more, and nothing comes over the picture but the buttons, and at the
+ * start perhaps a line that a tap is needed to keep the screen on. "Show it live"
+ * comes here within the same document, so leaving has to undo everything.
  */
 export function LiveCountdown() {
   const [live, setLive] = useState<Live | null>()
@@ -31,14 +35,23 @@ export function LiveCountdown() {
       </main>
     )
   }
-  return <main id="main-content" className={styles.live}>{live && <Running {...live} />}</main>
+  return live ? <Running {...live} /> : <main id="main-content" className={styles.live} />
 }
 
 function Running({ target, startedAt, until, title, look, logoSize }: Live) {
   const left = useRemaining(target)
   const total = remaining(target, startedAt)
   const { clip, failed, onLoad, fail } = useDrawing()
-  useAwake()
+  const stage = useRef<HTMLElement>(null)
+  const bar = useRef<HTMLDivElement>(null)
+  const [shown, show] = useSomebody(stage, bar)
+  /** Whether to say that a tap is needed. */
+  const [isAsking, setIsAsking] = useState(false)
+  useAwake(stage, useCallback((needsTap) => {
+    setIsAsking(needsTap)
+    if (needsTap) show()
+  }, [show]))
+  useEffect(() => { if (!shown) setIsAsking(false) }, [shown])
 
   useEffect(() => {
     try {
@@ -50,7 +63,7 @@ function Running({ target, startedAt, until, title, look, logoSize }: Live) {
 
   const numbers = clock(left)
   return (
-    <>
+    <main id="main-content" ref={stage} className={styles.live}>
       <div role="img" aria-label={`${title ? `${title}, counting` : "Counting"} down to ${until}`} className={styles.picture}>
         {failed ? (
           // As wide as fits, whether that is 0:05 or 12:00:00.
@@ -67,8 +80,11 @@ function Running({ target, startedAt, until, title, look, logoSize }: Live) {
           />
         )}
       </div>
-      <Buttons />
-    </>
+      <div ref={bar} data-shown={shown} className={styles.buttons}>
+        {isAsking && <p className={styles.line}>Tap to keep the screen on.</p>}
+        <Buttons />
+      </div>
+    </main>
   )
 }
 
@@ -96,35 +112,81 @@ function useRemaining(target: number): number {
   return left
 }
 
-/** Keeps the screen on while the page is seen, where the browser can and will. */
-function useAwake() {
+/**
+ * Keeps the screen on while the page is seen, where the browser can and will.
+ * Some only do after a tap in this document, so every tap and key asks again
+ * while it isn't kept on. `tell` hears whether a tap is needed: true only if
+ * the first try was refused.
+ */
+function useAwake(stage: React.RefObject<HTMLElement | null>, tell: (needsTap: boolean) => void) {
   useEffect(() => {
+    if (!navigator.wakeLock) return
+    const place = stage.current!
     let lock: WakeLockSentinel | undefined
+    let isAsking = false
+    /** Somebody tapped, or the page came back, while an answer was awaited. */
+    let again = false
+    let isStart = true
     let gone = false
-    // It is let go whenever the page is hidden, so it is asked for again on the way back.
+
     const ask = async () => {
-      if (document.visibilityState !== "visible") return
+      if (gone || lock || document.visibilityState !== "visible") return
+      if (isAsking) {
+        again = true
+        return
+      }
+      isAsking = true
+      again = false
       try {
-        lock = await navigator.wakeLock?.request("screen")
-        if (gone) void lock?.release()
+        const got = await navigator.wakeLock.request("screen")
+        if (gone) return void got.release().catch(() => {})
+        keep(got)
       } catch {
         // The screen may go dark, then. The countdown is still right.
+        if (!gone && isStart && !again && document.visibilityState === "visible") {
+          isStart = false
+          tell(true)
+        }
+      } finally {
+        isAsking = false
       }
+      if (again) void ask()
     }
+    const keep = (got: WakeLockSentinel) => {
+      isStart = false
+      tell(false)
+      if (got.released) return
+      lock = got
+      const since = performance.now()
+      // The system takes it back when the page is hidden, and may at any time.
+      got.addEventListener("release", () => {
+        if (lock !== got) return
+        lock = undefined
+        if (performance.now() - since >= BRIEF) void ask()
+      })
+    }
+    const press = () => {
+      isStart = false
+      tell(false)
+      void ask()
+    }
+
     void ask()
+    place.addEventListener("click", press)
+    window.addEventListener("keydown", press)
     document.addEventListener("visibilitychange", ask)
     return () => {
       gone = true
+      place.removeEventListener("click", press)
+      window.removeEventListener("keydown", press)
       document.removeEventListener("visibilitychange", ask)
-      void lock?.release()
+      lock?.release().catch(() => {})
     }
-  }, [])
+  }, [stage, tell])
 }
 
-/** Out of sight until there is somebody, but always there for a keyboard or a screen reader. */
+/** The bar they are in is out of sight until there is somebody, but always there for a keyboard or a screen reader. */
 function Buttons() {
-  const bar = useRef<HTMLDivElement>(null)
-  const shown = useSomebody(bar)
   const [canFill, setCanFill] = useState(false)
   const [isFull, setIsFull] = useState(false)
 
@@ -134,11 +196,14 @@ function Buttons() {
     const look = () => setIsFull(Boolean(document.fullscreenElement))
     look()
     document.addEventListener("fullscreenchange", look)
-    return () => document.removeEventListener("fullscreenchange", look)
+    return () => {
+      document.removeEventListener("fullscreenchange", look)
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+    }
   }, [])
 
   return (
-    <div ref={bar} data-shown={shown} className={styles.buttons}>
+    <>
       {canFill && (
         <Action
           onClick={(e) => {
@@ -151,39 +216,48 @@ function Buttons() {
           {isFull ? "Leave full screen" : "Full screen"}
         </Action>
       )}
-      <Action asChild><a href={SETUP}>Close</a></Action>
-    </div>
+      {/* The focus goes here too: the browser may bring this page back as it was. */}
+      <Action asChild><a href={SETUP} onClick={e => e.currentTarget.blur()}>Close</a></Action>
+    </>
   )
 }
 
-/** Whether somebody has just tapped, pressed a key or moved the mouse, or has the focus inside the element. */
-function useSomebody(element: React.RefObject<HTMLElement | null>): boolean {
+/**
+ * Whether somebody has just tapped, pressed a key or moved the mouse, or has
+ * the focus inside the bar. The function makes it so for as long as a tap does.
+ */
+function useSomebody(stage: React.RefObject<HTMLElement | null>, bar: React.RefObject<HTMLElement | null>) {
   const [here, setHere] = useState(false)
+  const leave = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const show = useCallback(() => {
+    setHere(true)
+    clearTimeout(leave.current)
+    // With the focus here they stay. Losing it is one of the events, and starts this again.
+    leave.current = setTimeout(() => { if (!bar.current?.contains(document.activeElement)) setHere(false) }, STAY)
+  }, [bar])
+
   useEffect(() => {
-    let leave: ReturnType<typeof setTimeout> | undefined
-    const show = () => {
-      setHere(true)
-      clearTimeout(leave)
-      // With the focus here they stay. Losing it is one of the events, and starts this again.
-      leave = setTimeout(() => { if (!element.current?.contains(document.activeElement)) setHere(false) }, STAY)
-    }
-    let place: string | undefined
+    const place = stage.current!
+    let last: string | undefined
     const move = ({ pointerType, screenX, screenY }: PointerEvent) => {
       // A finger's own click tells of it. Any earlier, a button would come up under the finger and be pressed.
       if (pointerType === "touch") return
       // Browsers tell of a move also when only the page has changed under the mouse.
       const now = `${screenX} ${screenY}`
-      if (place !== undefined && place !== now) show()
-      place = now
+      if (last !== undefined && last !== now) show()
+      last = now
     }
-    const events = ["click", "keydown", "focusin", "focusout"] as const
+    // Not on the window: an iPhone sends a click only to what listens below the body.
+    place.addEventListener("click", show)
+    const events = ["keydown", "focusin", "focusout"] as const
     events.forEach((name) => window.addEventListener(name, show))
     window.addEventListener("pointermove", move)
     return () => {
-      clearTimeout(leave)
+      clearTimeout(leave.current)
+      place.removeEventListener("click", show)
       events.forEach((name) => window.removeEventListener(name, show))
       window.removeEventListener("pointermove", move)
     }
-  }, [element])
-  return here
+  }, [stage, show])
+  return [here, show] as const
 }
