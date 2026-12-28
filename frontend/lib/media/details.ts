@@ -170,10 +170,9 @@ export function check(req: FormRequest, options: Options): { field: string; mess
       const [min, max] = limits.countdownSeconds
       if (!within(req.details.seconds, limits.countdownSeconds)) {
         // How long before a time is asked for in whole minutes.
-        const range = req.details.mode === "time"
-          ? `${Math.ceil(min / 60)} and ${plural(Math.floor(max / 60), "minute")}`
-          : `${length(min)} and ${length(max)}`
-        return problem("details.seconds", `Between ${range}.`)
+        return problem("details.seconds", req.details.mode === "time"
+          ? `Type a whole number of minutes, from ${Math.ceil(min / 60)} to ${Math.floor(max / 60)}.`
+          : `Make it between ${length(min)} and ${length(max)}.`)
       }
       if (req.details.mode === "time" && !isTime(req.details.until ?? "")) {
         return problem("details.until", "Pick the time to count down to.")

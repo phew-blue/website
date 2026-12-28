@@ -961,6 +961,29 @@ describe("the sound", () => {
     expect(waited).toEqual([4000, 4000])
   })
 
+  it("tells how far a new name is, track by track, without starting it", async () => {
+    await stop()
+    let ready = () => {}
+    await start({ wait: () => new Promise<void>((resolve) => { ready = resolve }) })
+    const progress = async (what: unknown) =>
+      (await v1(`/sound/progress?spec=${Buffer.from(JSON.stringify(what)).toString("base64url")}`)).json()
+    expect(await progress(spec)).toStrictEqual({ progress: 0 })
+    pass(9)
+    expect(await progress(spec)).toStrictEqual({ progress: 0 })
+    const heard = sound(spec)
+    await v1("/me")
+    pass(1)
+    expect(await progress(spec)).toStrictEqual({ progress: 0.25 })
+    pass(2.4)
+    expect(await progress(spec)).toStrictEqual({ progress: 0.75 })
+    pass(9)
+    expect(await progress(spec)).toStrictEqual({ progress: 1 })
+    expect(await progress({ kind: "clock", rate: "50i", level: "-18" })).toStrictEqual({ progress: null })
+    expect((await v1("/sound/progress?spec=zz")).status).toBe(400)
+    ready()
+    await heard
+  })
+
   it("keeps everyone who asks for a new name waiting, not only the first", async () => {
     await stop()
     let ready = () => {}

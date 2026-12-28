@@ -412,6 +412,9 @@ function sendSet(req, res, jobs) {
 
 /* The sounds */
 
+/** How long a name takes that wasn't said before. */
+const TO_SAY = 4 * SECOND
+
 const SAMPLES = 8000 // a second
 
 /** What to hear of an ident or a clock, as tones: from, to (in seconds) and pitch. */
@@ -499,13 +502,19 @@ function checked(request, wrong) {
   return request
 }
 
-async function sound(req, res, query, nameReady) {
+/** What sound is asked for. */
+function wantedSound(query) {
   const spec = query.get("spec") ?? ""
   if (!/^[\w-]+$/.test(spec)) throw invalid({ field: "spec", message: "Say which sound, as base64url." })
   const wanted = parseJSON(Buffer.from(spec, "base64url"))
   const wrong = checkSound(wanted)
   if (wrong) throw invalid(wrong)
-  if (wanted.kind === "ident") await nameReady(wanted.name.trim())
+  return wanted
+}
+
+async function sound(req, res, query, names) {
+  const wanted = wantedSound(query)
+  if (wanted.kind === "ident") await names.ready(wanted.name.trim())
   sendFile(req, res, soundOf(wanted), { "Content-Type": "audio/wav", "Cache-Control": "private, max-age=600" })
 }
 
@@ -523,7 +532,7 @@ function draw(req, res, name, type) {
   send(res, 200, { ...headers, "Content-Type": `${type}; charset=utf-8` }, data)
 }
 
-async function answer(req, res, { route, query, jobs, full, origin, nameReady }) {
+async function answer(req, res, { route, query, jobs, full, origin, names }) {
   const changes = req.method === "POST" || req.method === "DELETE"
   if (changes && !isOwn(req, origin)) throw new Refusal(403, "forbidden", "That didn't come from this site.")
   const fits = (bytes) => !full && jobs.fits(bytes)
@@ -536,7 +545,10 @@ async function answer(req, res, { route, query, jobs, full, origin, nameReady })
     case "GET /options":
       return sendJSON(res, 200, options)
     case "GET /sound":
-      return sound(req, res, query, nameReady)
+      return sound(req, res, query, names)
+    case "GET /sound/*":
+      if (second !== "progress") break
+      return sendJSON(res, 200, { progress: names.progress(wantedSound(query)) })
     case "POST /estimate": {
       const request = await readJSON(req)
       checked(request, request.parts === undefined ? check(request) : checkSet(request))
@@ -695,12 +707,20 @@ export function createStandIn({
 } = {}) {
   const jobs = new Jobs(now)
   /** The names said so far. A new one takes a while, for everyone who asks for it in the meantime too. */
-  const names = new Map()
-  const nameReady = (name) => {
-    if (!names.has(name)) names.set(name, wait(4 * SECOND))
-    return names.get(name)
+  const said = new Map()
+  const names = {
+    ready(name) {
+      if (!said.has(name)) said.set(name, { from: now(), done: wait(TO_SAY) })
+      return said.get(name).done
+    },
+    /** How much of a sound is made, track by track. Null for one without a name in it. */
+    progress({ kind, name, tracks }) {
+      if (kind !== "ident") return null
+      const from = said.get(name.trim())?.from
+      return from === undefined ? 0 : spoken({ kind, details: { tracks } }, Math.min(1, (now() - from) / TO_SAY))
+    },
   }
-  const context = { jobs, nameReady, origin: origin && new URL(origin).origin }
+  const context = { jobs, names, origin: origin && new URL(origin).origin }
 
   async function handle(req, res) {
     const [, raw, search] = /^([^?]*)(.*)$/s.exec(req.url)
