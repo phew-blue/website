@@ -25,6 +25,8 @@ pnpm build             # the pages, into frontend/out
 pnpm run verify        # types, brand kit check, page build
 pnpm test              # after a build: it compares the build with test/baseline.json
 pnpm run og            # make public/og-image.png again (needs a build and Chrome)
+pnpm run icons         # make the tab, home screen and manifest icons again
+pnpm run media         # after a build: the media pages with a stand-in service (see Media)
 ```
 
 At the root:
@@ -68,6 +70,19 @@ CI (`ci.yml` on pull requests and tags, `dev.yml` on `dev`) runs `go vet`, `pnpm
 - Colours come only from the kit's variables (`--bg`, `--surface`, `--surface-raised`, `--text`, `--text-muted`, `--border`, `--accent`, `--accent-text`, `--ok`, `--warn`; `frontend/brand/tokens.css`). Never hardcode one: it would be wrong in the other scheme. Text is 16 px, secondary text 14 px, nothing under 12 px.
 - Pieces more than one page uses (`.page`, `.panel`, `.row`, `.pill`, `.tag`, `.btn`, `.prose`) are in `app/globals.css`; the rest are CSS modules beside their component. Don't name a global class after a Tailwind utility (`container`, `block`): the utility wins.
 
+## Media
+
+`/media` is a private section: pages that make broadcast test videos with a separate service at `/media/api/v1` on the same origin. The service isn't in this repo. **Nothing about it or its login belongs here**: no addresses, no user names, no rules about who may see it. `lib/media/types.ts` has what the pages need to know of its API.
+
+- The section is off, and every address in it an ordinary 404, unless the server is started with `WEBSITE_MEDIA=on`. Without a service, `/media/api` then answers 503 and the pages say so.
+- `pnpm run media [--port 7781] [--host 0.0.0.0] [--origin https://...]` serves the built pages with a stand-in for the service (`scripts/media-stand-in.mjs`): made-up videos, sounds and drawings, kept in memory. Add `?standin=signed-out`, `down`, `slow` or `nospace` to any address to see that state, `?standin=off` to end it, and `?standin=restart` to make unfinished videos fail. None of it is in the build.
+- Pages go inside `components/media/MediaShell.tsx`, which has the heading, the tabs and the connection to the service. It keeps its contents mounted when the login runs out or the service stops, so that nothing typed is lost.
+- A form page is built from `Preview`, `Field` around each control, `OutputSettings` and `MakeVideo`, as in `IdentForm.tsx`. `useForm` holds what the form says and remembers it on the device, except the fields it is told to forget: titles are never kept. `useRequest` holds the request and its one problem; `focusField` finds a field by its `data-field`, the name the service uses for it.
+- `JobList` goes below every form and takes no props: it shows the videos of every kind. The parts of a programme that were made together (a set) are one group in it, with one download for all of them. `MediaShell` holds the list and asks for it: every second while a video is being made, on the pages that show the list; every five seconds on any page while the service doesn't answer; otherwise only when the page is opened or comes back. Run whatever changes something through `useOnce`, or a double tap does it twice.
+- `/media/countdown/live/` is outside the shell and stands alone: it reads what "Show it live" stored (`lib/media/live.ts`) and may run for hours on a screen with nobody near. Once the drawing page has loaded it needs no network, and its number is always worked out from the clock, never counted. Nothing may come over the picture unasked, but for one line at the start if the browser wants a tap before it keeps the screen on. "Show it live" gets there through Next's router, because that tap counts only within the same document; so whatever the live page starts, it has to undo when it is left. An iPhone sends a click only to what listens for it below `<body>`, so not to `window`.
+- The public pages know nothing of it but `components/MediaLink.tsx`, the menu item. It makes a request only on a device that has used the section. The pages are `noindex` and not in the sitemap.
+- What is typed as a title never goes into an address or a log. Downloads are plain links.
+
 ## Deployment Model
 
 Dev and prod run simultaneously in the home-ops cluster (phew-blue/home-ops):
@@ -98,4 +113,5 @@ Kubernetes manifests live in home-ops at `kubernetes/apps/default/website/` (pro
 - `[hidden] { display: none !important }` in `globals.css` is load-bearing: `.pill` and `.btn` set `display`, which outranks the browser's own rule for `[hidden]` and would show empty ones.
 - `data-gh` attributes mark what comes from GitHub. The snapshot leaves those elements out, because they change without a deploy.
 - Geist is vendored in `frontend/assets/fonts`, so builds need no network for fonts.
+- The icons in `public/` (`favicon.*`, `apple-touch-icon.png`, `icons/`) are generated artefacts, committed: change `scripts/icons.mjs` and run `pnpm run icons`, then put the new SHA-256 of `favicon.svg` in `test/baseline.json`.
 - `public/og-image.png` is a generated artefact, committed. After brand or title changes run `pnpm build && pnpm run og` (`CHROME_BIN` names the browser), then refresh the baseline, which records its hash.

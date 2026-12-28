@@ -16,10 +16,11 @@ import (
 	"github.com/phew-blue/website/frontend"
 )
 
-// routes is the whole site: the GitHub mirror, WebFinger, and the pages. It
-// does its own dispatch rather than use http.ServeMux, which would redirect
-// unusual paths on its own. Security headers go on every answer.
-func routes(files fs.FS, m *Mirror) (http.Handler, error) {
+// routes is the whole site: the GitHub mirror, WebFinger, the pages, and the
+// media section if media is true. It does its own dispatch rather than use
+// http.ServeMux, which would redirect unusual paths on its own. Security
+// headers go on every answer.
+func routes(files fs.FS, m *Mirror, media bool) (http.Handler, error) {
 	pages, err := newStatic(files)
 	if err != nil {
 		return nil, err
@@ -28,22 +29,69 @@ func routes(files fs.FS, m *Mirror) (http.Handler, error) {
 		securityHeaders(w.Header())
 		p := r.URL.Path
 		switch {
-		case p == "/api/gh" || strings.HasPrefix(p, "/api/gh/"):
+		case under(p, "/api/gh"):
 			m.ServeHTTP(w, r)
-		case p == "/api" || strings.HasPrefix(p, "/api/"):
-			// Never the HTML page: a script asking for JSON gets a JSON error.
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			w.Header().Set("Cache-Control", "no-store")
-			w.WriteHeader(http.StatusNotFound)
-			if r.Method != http.MethodHead {
-				w.Write([]byte(`{"message":"not found"}`))
-			}
+		case under(p, "/api"):
+			writeJSON(w, r, http.StatusNotFound, notFoundJSON)
 		case p == "/.well-known/webfinger":
 			webfinger(w, r)
+		case under(p, "/media"):
+			serveMedia(w, r, pages, media)
 		default:
 			pages.ServeHTTP(w, r)
 		}
 	}), nil
+}
+
+const (
+	notFoundJSON         = `{"message":"not found"}`
+	mediaUnavailableJSON = `{"error":{"code":"unavailable","message":"The video service isn't available."}}`
+)
+
+// under reports whether p is dir or something inside it.
+func under(p, dir string) bool {
+	return p == dir || strings.HasPrefix(p, dir+"/")
+}
+
+// writeJSON answers a script asking for JSON, which never gets an HTML page.
+func writeJSON(w http.ResponseWriter, r *http.Request, status int, body string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	if r.Method != http.MethodHead {
+		w.Write([]byte(body))
+	}
+}
+
+// serveMedia answers /media and everything under it. Switched off, the
+// section is like any address that doesn't exist.
+func serveMedia(w http.ResponseWriter, r *http.Request, pages *static, on bool) {
+	p := r.URL.Path
+	// Something in front of this server may match paths before decoding them.
+	// An address that only becomes /media once decoded would get past it, so
+	// it finds nothing here.
+	found := on && under(r.URL.EscapedPath(), "/media")
+	switch {
+	case under(p, "/media/api"):
+		// The video service answers these where there is one. Without it, say
+		// so: a 404 would mean a video that doesn't exist.
+		if found {
+			writeJSON(w, r, http.StatusServiceUnavailable, mediaUnavailableJSON)
+		} else {
+			writeJSON(w, r, http.StatusNotFound, notFoundJSON)
+		}
+	case !found:
+		pages.serveNotFound(w, r)
+	case p == "/media" || p == "/media/":
+		pages.serveMediaHome(w, r)
+	default:
+		pages.ServeHTTP(w, r)
+	}
+}
+
+// mediaOn reports whether WEBSITE_MEDIA switches the media section on.
+func mediaOn(getenv func(string) string) bool {
+	return getenv("WEBSITE_MEDIA") == "on"
 }
 
 // listenAddr is the address to serve on: PORT, or 8080.
@@ -100,7 +148,7 @@ func main() {
 	if len(repos) == 0 {
 		log.Print("no repos listed (repos.json missing or empty): the GitHub mirror will answer 404 to everything")
 	}
-	h, err := routes(files, NewMirror(os.Getenv("WEBSITE_GITHUB_TOKEN"), repos))
+	h, err := routes(files, NewMirror(os.Getenv("WEBSITE_GITHUB_TOKEN"), repos), mediaOn(os.Getenv))
 	if err != nil {
 		log.Fatal(err)
 	}

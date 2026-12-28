@@ -1,0 +1,11 @@
+.groups { display: grid; gap: 2.5rem; }
+.group { display: grid; gap: 1rem; align-items: start; }
+.video { display: block; width: 100%; aspect-ratio: 16 / 9; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-raised); }
+.file > div { align-items: center; }
+/* The dot sits in the space before the size. When the size goes to the next line, that space is cut off, dot and all. */
+.facts { display: flex; flex-wrap: wrap; margin-left: -0.75rem; clip-path: inset(0 0 0 0.75rem); }
+.facts > span { padding-left: 0.75rem; }
+.dot { display: inline-block; width: 0.75rem; margin-left: -0.75rem; text-align: center; }
+@media (min-width: 900px) {
+  .group { grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+}

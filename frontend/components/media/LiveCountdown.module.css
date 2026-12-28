@@ -1,0 +1,30 @@
+/* Black in either scheme: a picture on a screen in a dark room, not a page. */
+.live {
+  position: fixed; inset: 0; z-index: 50; height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  display: grid; place-items: center; overflow: hidden; container-type: size;
+  background: black; color: white;
+  cursor: none; user-select: none; -webkit-user-select: none; touch-action: none;
+}
+.live:has([data-shown="true"]) { cursor: auto; }
+:global(html):has(.live) { overflow: hidden; overscroll-behavior: none; scrollbar-gutter: auto; background: black; }
+/* It would come over the picture, and there is nothing to skip. */
+:global(body):has(.live) > :global(.skip-link) { display: none; }
+
+/* As large as fits, whichever way the screen is turned. */
+.picture { width: min(100cqw, 100cqh * 16 / 9); aspect-ratio: 16 / 9; overflow: hidden; display: grid; place-items: center; container-type: inline-size; }
+.frame { display: block; width: 100%; height: 100%; border: 0; }
+.numbers { font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+
+.buttons {
+  position: absolute; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 1.5rem);
+  display: flex; justify-content: center; gap: 0.75rem;
+  transition: opacity 0.3s;
+}
+.line { position: absolute; bottom: calc(100% + 0.75rem); padding: 0.25rem 0.75rem; border-radius: 10px; background: black; text-align: center; }
+/* On a phone on its side there is only room beside them. */
+@media (min-width: 640px) {
+  .line { bottom: 0; right: calc(50% + 8rem); padding-block: 0.625rem; }
+}
+/* Still reached by the Tab key, but not by a tap meant for the picture. */
+.buttons[data-shown="false"] { opacity: 0; pointer-events: none; }
