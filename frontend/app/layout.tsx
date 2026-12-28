@@ -26,7 +26,8 @@ const geistMono = localFont({
 // The rest is each page's own: pageMeta in lib/seo.ts.
 export const metadata: Metadata = {
   metadataBase: new URL(SITE),
-  icons: { icon: { url: "/favicon.svg", type: "image/svg+xml" } },
+  icons: { icon: { url: "/favicon.svg", type: "image/svg+xml" }, apple: "/apple-touch-icon.png" },
+  manifest: "/site.webmanifest",
 }
 
 export const viewport: Viewport = {

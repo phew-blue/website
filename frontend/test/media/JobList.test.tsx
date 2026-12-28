@@ -118,6 +118,7 @@ describe("the list", () => {
     ["next, behind the one that is being made", job("Red", "waiting", { position: 1 }), "Next up"],
     ["next, with nothing being made", job("Red", "waiting"), "Next up"],
     ["sound", job("Red", "sound"), "Making the sound"],
+    ["sound, track by track", job("Red", "sound", { progress: 0.42 }), "Making the sound"],
     ["drawing", job("Red", "drawing"), "Drawing"],
     ["writing", job("Red", "writing"), "Writing the file"],
     ["preview", job("Red", "preview"), "Making the preview"],

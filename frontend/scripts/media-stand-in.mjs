@@ -265,7 +265,7 @@ class Jobs {
     if (job.startedAt === null) return { state: "waiting", progress: null }
     let past = (this.#now() - job.startedAt) / SECOND
     for (const [state, seconds] of STATES) {
-      if (past < seconds) return { state, progress: state === "sound" ? null : past / seconds }
+      if (past < seconds) return { state, progress: state === "sound" ? spoken(job.request, past / seconds) : past / seconds }
       past -= seconds
     }
   }
@@ -306,6 +306,10 @@ class Jobs {
 
 const newId = () => randomBytes(8).toString("hex")
 const isWaiting = (job) => job.finishedAt === null && job.startedAt === null
+
+/** How much of a sound is made: an ident's goes up with each track that is spoken, the others are there at once. */
+const spoken = ({ kind, details }, part) =>
+  kind === "ident" ? Math.floor(part * tracksOf(details)) / tracksOf(details) : null
 
 const date = (ms) => new Date(ms).toISOString().replace(/\.\d+/, "")
 
