@@ -25,6 +25,7 @@ pnpm build             # the pages, into frontend/out
 pnpm run verify        # types, brand kit check, page build
 pnpm test              # after a build: it compares the build with test/baseline.json
 pnpm run og            # make public/og-image.png again (needs a build and Chrome)
+pnpm run icons         # make the tab, home screen and manifest icons again
 pnpm run media         # after a build: the media pages with a stand-in service (see Media)
 ```
 
@@ -112,4 +113,5 @@ Kubernetes manifests live in home-ops at `kubernetes/apps/default/website/` (pro
 - `[hidden] { display: none !important }` in `globals.css` is load-bearing: `.pill` and `.btn` set `display`, which outranks the browser's own rule for `[hidden]` and would show empty ones.
 - `data-gh` attributes mark what comes from GitHub. The snapshot leaves those elements out, because they change without a deploy.
 - Geist is vendored in `frontend/assets/fonts`, so builds need no network for fonts.
+- The icons in `public/` (`favicon.*`, `apple-touch-icon.png`, `icons/`) are generated artefacts, committed: change `scripts/icons.mjs` and run `pnpm run icons`, then put the new SHA-256 of `favicon.svg` in `test/baseline.json`.
 - `public/og-image.png` is a generated artefact, committed. After brand or title changes run `pnpm build && pnpm run og` (`CHROME_BIN` names the browser), then refresh the baseline, which records its hash.
