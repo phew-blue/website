@@ -323,7 +323,8 @@ function summaryOf(request) {
     clock: () => `${clockSeconds(details)} seconds`,
     countdown: () => {
       const look = options.looks.find((l) => l.id === (details.look ?? "numbers")).label.toLowerCase()
-      return `${look}, ${details.until ? `to ${details.until}` : clockText(details.seconds)}`
+      const fills = look === "bar" && details.bar === "fill" ? " that fills" : ""
+      return `${look}${fills}, ${details.until ? `to ${details.until}` : clockText(details.seconds)}`
     },
   }
   return `${output.size} ${output.rate}, ${codecName(request)}, ${about[kind]()}`

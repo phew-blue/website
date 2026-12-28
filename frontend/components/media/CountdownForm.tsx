@@ -24,6 +24,11 @@ const MODES: { value: Mode; label: string }[] = [
   { value: "time", label: "To a time" },
 ]
 
+const BARS: { value: Forms["countdown"]["bar"]; label: string }[] = [
+  { value: "drain", label: "Drains" },
+  { value: "fill", label: "Fills" },
+]
+
 /** The boxes for how long it runs, as typed: minutes and seconds, or how many minutes before the time it starts. */
 interface Boxes {
   minutes: string
@@ -126,6 +131,17 @@ export function CountdownForm() {
             error={messageAt(problem, "details.look")}
           />
         </Field>
+        {form.look === "bar" && (
+          <Field name="details.bar">
+            <Choice
+              label="As time passes, the bar"
+              value={form.bar}
+              options={BARS}
+              onChange={(bar) => change({ bar })}
+              error={messageAt(problem, "details.bar")}
+            />
+          </Field>
+        )}
         <LogoSizeField value={form.logoSize} onChange={(logoSize) => change({ logoSize })} problem={problem} />
         {toTime && isTime(form.until) && (
           <div className="flex flex-col items-start gap-s1">

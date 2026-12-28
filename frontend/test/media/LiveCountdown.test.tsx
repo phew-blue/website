@@ -8,7 +8,7 @@ import { fakeBrowser } from "./browser"
 
 const NOW = Date.parse("2027-01-10T18:00:00.000Z")
 /** Ten minutes from now, to the second. */
-const live = { target: NOW + 600_000, startedAt: NOW, until: "18:10", title: "Kick-off", look: "bar", logoSize: "m" }
+const live = { target: NOW + 600_000, startedAt: NOW, until: "18:10", title: "Kick-off", look: "bar", bar: "fill", logoSize: "m" }
 
 let browser: ReturnType<typeof fakeBrowser>
 let request: ReturnType<typeof vi.fn<(type: string) => Promise<Lock>>>
@@ -63,8 +63,14 @@ describe("the number", () => {
   it("is drawn with all that the picture shows", async () => {
     await open()
     expect(browser.clip.countdown.mock.calls).toEqual([
-      [{ remaining: 600, total: 600, title: "Kick-off", until: "18:10", look: "bar", logoSize: "m" }],
+      [{ remaining: 600, total: 600, title: "Kick-off", until: "18:10", look: "bar", bar: "fill", logoSize: "m" }],
     ])
+  })
+
+  it("drains the bar of one that was started before that could be chosen", async () => {
+    const { bar: _, ...before } = live
+    await open(before)
+    expect(last()).toMatchObject({ remaining: 600, look: "bar", bar: "drain" })
   })
 
   it("changes exactly on the second, once", async () => {

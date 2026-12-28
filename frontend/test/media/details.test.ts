@@ -228,6 +228,11 @@ describe("toRequest", () => {
     })
   })
 
+  it("sends what the bar does only with a bar", () => {
+    expect(countdown({ look: "bar", bar: "fill" }).details).toMatchObject({ look: "bar", bar: "fill" })
+    expect(countdown({ look: "face", bar: "fill" }).details).not.toHaveProperty("bar")
+  })
+
   it("sends a countdown to a time, without a timecode", () => {
     const req = countdown({ mode: "time", until: "19:30", title: "Kick-off" }, { ...evs, tc: "01:00:00:00" })
     expect(req.details).toEqual({ mode: "time", seconds: 300, until: "19:30", title: "Kick-off", look: "numbers", logoSize: "m" })

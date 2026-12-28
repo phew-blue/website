@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 
 import { api, isRefusal } from "@/lib/media/api"
-import type { JobRequest, LogoSize } from "@/lib/media/types"
+import type { Bar, JobRequest, LogoSize } from "@/lib/media/types"
 import type { Problem } from "./field"
 import { useMedia } from "./MediaShell"
 
@@ -13,7 +13,7 @@ interface Clip {
   /** Draws one frame of what was prepared. */
   show(frame: number): void
   /** Draws a countdown with this many seconds left, of `total`. */
-  countdown(what: { remaining: number; total: number; title: string; until: string; look: string; logoSize: LogoSize }): void
+  countdown(what: { remaining: number; total: number; title: string; until: string; look: string; bar: Bar; logoSize: LogoSize }): void
 }
 export type Prepared = { frames: number; fps: number } | { error: Problem }
 

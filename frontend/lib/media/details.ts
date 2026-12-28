@@ -1,4 +1,4 @@
-import type { ClockDetails, CountdownDetails, FormRequest, IdentDetails, JobRequest, Kind, LogoSize, Options, Output } from "./types"
+import type { Bar, ClockDetails, CountdownDetails, FormRequest, IdentDetails, JobRequest, Kind, LogoSize, Options, Output } from "./types"
 import { plural } from "./when"
 
 /*
@@ -40,6 +40,7 @@ export interface Forms {
     until: string
     title: string
     look: string
+    bar: Bar
     logoSize: LogoSize
   }
 }
@@ -61,7 +62,7 @@ const DEFAULTS: Forms = {
     logoSize: "m",
     logoPos: "below",
   },
-  countdown: { mode: "length", seconds: 300, until: "", title: "", look: "numbers", logoSize: "m" },
+  countdown: { mode: "length", seconds: 300, until: "", title: "", look: "numbers", bar: "drain", logoSize: "m" },
 }
 
 export const defaults = <K extends Kind>(kind: K): Forms[K] => ({ ...DEFAULTS[kind] })
@@ -83,6 +84,7 @@ export function restore<K extends Kind>(kind: K, saved: unknown, options: Option
     tracks: (v) => Number.isInteger(v) && (v as number) >= fewest && (v as number) <= most,
     colour: oneOf("", ...options.colours.map((c) => c.hex)),
     look: oneOf(...options.looks.map((l) => l.id)),
+    bar: oneOf("drain", "fill"),
     logoSize: oneOf("s", "m", "l", "none"),
     logoPos: kind === "clock" ? oneOf("above", "below") : oneOf("left", "middle", "right"),
     mode: oneOf("length", "time"),
@@ -254,6 +256,7 @@ const toDetails = {
     ...(f.mode === "time" ? text("until", f.until) : {}),
     ...text("title", f.title),
     look: f.look,
+    ...(f.look === "bar" ? { bar: f.bar } : {}),
     logoSize: f.logoSize,
   }),
 }
