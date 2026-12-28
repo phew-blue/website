@@ -65,12 +65,13 @@ describe("a length", () => {
     type("Seconds", "30")
     type("Title", " Kick-off ")
     choose("Look", "Bar")
+    choose("As time passes, the bar", "Fills")
     choose("Logo size", "None")
     choose("File for", "EVS")
     type("Timecode starts at", "01:00:00:00")
     const sent = {
       kind: "countdown",
-      details: { mode: "length", seconds: 90, title: "Kick-off", look: "bar", logoSize: "none" },
+      details: { mode: "length", seconds: 90, title: "Kick-off", look: "bar", bar: "fill", logoSize: "none" },
       output: { ...evs, tc: "01:00:00:00" },
     }
     expect(browser.clip.prepare).toHaveBeenLastCalledWith(sent)
@@ -170,6 +171,7 @@ describe("to a time", () => {
     type("Counts down to", "19:30")
     type("Title", " Kick-off ")
     choose("Look", "Bar")
+    choose("As time passes, the bar", "Fills")
     choose("Logo size", "Large")
     expect(localStorage.getItem("media.live")).toBeNull()
     vi.setSystemTime(new Date(2027, 0, 10, 19, 5, 0, 250))
@@ -183,7 +185,7 @@ describe("to a time", () => {
     expect(JSON.parse(localStorage.getItem("media.live")!)).toEqual({
       target: new Date(2027, 0, 10, 19, 30).getTime(),
       startedAt: new Date(2027, 0, 10, 19, 5, 0, 250).getTime(),
-      until: "19:30", title: "Kick-off", look: "bar", logoSize: "l",
+      until: "19:30", title: "Kick-off", look: "bar", bar: "fill", logoSize: "l",
     })
   })
 
@@ -212,11 +214,27 @@ it("has the looks of the service", async () => {
   expect(within(screen.getByRole("radiogroup", { name: "Look" })).getAllByRole("radio").map((r) => r.parentElement!.textContent)).toEqual(["Numbers", "Bar"])
 })
 
+it("lets a bar drain, or fill, where there is one", async () => {
+  await open()
+  expect(screen.queryByRole("radiogroup", { name: "As time passes, the bar" })).toBeNull()
+  await browser.load()
+  const previewed = () => browser.clip.prepare.mock.lastCall![0].details
+  choose("Look", "Bar")
+  expect(previewed()).toMatchObject({ look: "bar", bar: "drain" })
+  choose("As time passes, the bar", "Fills")
+  expect(previewed()).toMatchObject({ look: "bar", bar: "fill" })
+  choose("Look", "Numbers")
+  expect(screen.queryByRole("radiogroup", { name: "As time passes, the bar" })).toBeNull()
+  expect(previewed()).not.toHaveProperty("bar")
+  expect((await make()).details).not.toHaveProperty("bar")
+})
+
 describe("what is remembered", () => {
   it.each(["A length", "To a time"])("is everything but the title: %s", async (count) => {
     await open()
     type("Title", "A quiet title")
     choose("Look", "Bar")
+    choose("As time passes, the bar", "Fills")
     choose("Count", count)
     if (count === "A length") {
       type("Minutes", "2")
@@ -230,8 +248,8 @@ describe("what is remembered", () => {
     await open()
     expect(box("Title").value).toBe("")
     expect((await make()).details).toEqual(count === "A length"
-      ? { mode: "length", seconds: 135, look: "bar", logoSize: "m" }
-      : { mode: "time", seconds: 720, until: "19:30", look: "bar", logoSize: "m" })
+      ? { mode: "length", seconds: 135, look: "bar", bar: "fill", logoSize: "m" }
+      : { mode: "time", seconds: 720, until: "19:30", look: "bar", bar: "fill", logoSize: "m" })
   })
 })
 

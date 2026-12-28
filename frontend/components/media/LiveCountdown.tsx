@@ -38,13 +38,13 @@ export function LiveCountdown() {
   return live ? <Running {...live} /> : <main id="main-content" className={styles.live} />
 }
 
-function Running({ target, startedAt, until, title, look, logoSize }: Live) {
+function Running({ target, startedAt, until, title, look, bar = "drain", logoSize }: Live) {
   const left = useRemaining(target)
   const total = remaining(target, startedAt)
   const { clip, failed, onLoad, fail } = useDrawing()
   const stage = useRef<HTMLElement>(null)
-  const bar = useRef<HTMLDivElement>(null)
-  const [shown, show] = useSomebody(stage, bar)
+  const buttons = useRef<HTMLDivElement>(null)
+  const [shown, show] = useSomebody(stage, buttons)
   /** Whether to say that a tap is needed. */
   const [isAsking, setIsAsking] = useState(false)
   useAwake(stage, useCallback((needsTap) => {
@@ -55,11 +55,11 @@ function Running({ target, startedAt, until, title, look, logoSize }: Live) {
 
   useEffect(() => {
     try {
-      clip?.countdown({ remaining: left, total, title, until, look, logoSize })
+      clip?.countdown({ remaining: left, total, title, until, look, bar, logoSize })
     } catch {
       fail()
     }
-  }, [clip, left, total, title, until, look, logoSize, fail])
+  }, [clip, left, total, title, until, look, bar, logoSize, fail])
 
   const numbers = clock(left)
   return (
@@ -80,7 +80,7 @@ function Running({ target, startedAt, until, title, look, logoSize }: Live) {
           />
         )}
       </div>
-      <div ref={bar} data-shown={shown} className={styles.buttons}>
+      <div ref={buttons} data-shown={shown} className={styles.buttons}>
         {isAsking && <p className={styles.line}>Tap to keep the screen on.</p>}
         <Buttons />
       </div>

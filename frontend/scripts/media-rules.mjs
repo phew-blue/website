@@ -155,6 +155,7 @@ const DETAILS = {
     until: like(/^([01]\d|2[0-3]):[0-5]\d$/, "Type the time like 19:30."),
     title: text(80),
     look: listed(options.looks),
+    bar: oneOf("drain", "fill"),
     logoSize,
   },
 }

@@ -59,6 +59,7 @@ export interface Output {
 /* Details, by kind */
 
 export type LogoSize = "s" | "m" | "l" | "none"
+export type Bar = "drain" | "fill"
 
 export interface IdentDetails {
   name: string
@@ -93,6 +94,8 @@ export interface CountdownDetails {
   until?: string
   title?: string
   look?: string
+  /** For the look "bar" only: whether it empties or fills as the time passes. */
+  bar?: Bar
   logoSize?: LogoSize
 }
 

@@ -130,7 +130,7 @@
       DRAW[kind](details, (n + 0.5) / fps, frames / fps)
     },
 
-    countdown({ remaining, title = "", until = "", logoSize, look = "numbers", total }) {
+    countdown({ remaining, title = "", until = "", logoSize, look = "numbers", bar = "drain", total }) {
       const left = Math.min(Math.max(0, Math.floor(remaining) || 0), 359_999)
       const part = total > 0 ? Math.min(1, left / total) : 1
       start()
@@ -140,7 +140,9 @@
         g.fillStyle = DIM
         g.fillRect(160, 680, W - 320, 90)
         g.fillStyle = ACCENT
-        g.fillRect(160, 680, (W - 320) * part, 90)
+        // Both ways from left to right: one that drains empties from its left end.
+        const wide = (W - 320) * (bar === "fill" ? 1 - part : part)
+        g.fillRect(bar === "fill" ? 160 : W - 160 - wide, 680, wide, 90)
       } else if (look === "face") {
         face(W / 2, 530, 270, (left % 60) / 60)
         write(clockText(left), W / 2, 530, 150)

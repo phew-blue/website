@@ -291,6 +291,9 @@ describe("making a video", () => {
   it("names the look in a countdown's summary", async () => {
     const look = async (look: string) => (await job(await make({ ...countdown, details: { ...countdown.details, look } }))).summary
     expect(await look("bar")).not.toBe(await look("face"))
+    const bar = async (bar?: string) => (await job(await make({ ...countdown, details: { ...countdown.details, bar } }))).summary
+    expect(await bar("drain")).toBe(await bar())
+    expect(await bar("fill")).toContain("bar that fills")
   })
 
   it("lists the jobs, newest first", async () => {
@@ -719,6 +722,7 @@ describe("refusals", () => {
     ["details.seconds", details({ seconds: 3601 }, countdown)],
     ["details.seconds", details({ seconds: undefined }, countdown)],
     ["details.look", details({ look: "round" }, countdown)],
+    ["details.bar", details({ bar: "empty" }, countdown)],
     ["details.logoPos", details({ logoPos: "left" }, countdown)],
     ["details.until", details({ until: "19:30" }, countdown)],
     ["details.until", details({ until: undefined }, toTime)],
