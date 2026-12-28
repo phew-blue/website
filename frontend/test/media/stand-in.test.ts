@@ -239,7 +239,7 @@ describe("making a video", () => {
       const now = await job(first.id)
       if (now.state !== seen.at(-1)) seen.push(now.state)
       if (now.state === "ready") break
-      const counts = ["drawing", "writing", "preview"].includes(now.state)
+      const counts = ["sound", "drawing", "writing", "preview"].includes(now.state)
       expect(now).toStrictEqual({ ...unfinished, state: text, position: now.state === "waiting" ? 1 : 0, progress: counts ? number : null })
       if (counts) {
         expect(now.progress).toBeGreaterThanOrEqual(0)
@@ -260,6 +260,22 @@ describe("making a video", () => {
       preview: `${url}/preview`,
       error: null,
     })
+  })
+
+  it("counts the tracks as they are spoken, but has no progress for a sound that is there at once", async () => {
+    const id = await make()
+    pass(1.5)
+    const { state, progress } = await job(id)
+    pass(1)
+    const later = await job(id)
+    expect([state, later.state]).toEqual(["sound", "sound"])
+    // Eight tracks.
+    expect([progress * 8, later.progress * 8].every(Number.isInteger)).toBe(true)
+    expect(later.progress).toBeGreaterThan(progress)
+    await remove(id)
+    const other = await make(clock)
+    pass(2)
+    expect(await job(other)).toMatchObject({ state: "sound", progress: null })
   })
 
   it("moves the progress on within a state", async () => {
