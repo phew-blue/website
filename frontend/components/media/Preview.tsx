@@ -2,10 +2,13 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 
+import { ProgressBar } from "@/brand/kit/ProgressBar"
 import { DRAW_URL } from "@/lib/media/api"
+import { check } from "@/lib/media/details"
 import type { JobRequest } from "@/lib/media/types"
 import { Action } from "./controls"
 import type { Problem } from "./field"
+import { useMedia } from "./MediaShell"
 import styles from "./Preview.module.css"
 import { useClip, type Prepared } from "./useClip"
 import { useSound } from "./useSound"
@@ -22,8 +25,9 @@ export function Preview({ request, sound, onProblem }: Props) {
   const key = JSON.stringify(request)
   const place = useRef<HTMLDivElement>(null)
   const picture = useRef<HTMLDivElement>(null)
+  const { options } = useMedia()
   const { clip, failed, onLoad, fail, retry } = useClip()
-  const { audio, events, on, seconds, said, play, stop } = useSound(request, onProblem)
+  const { audio, events, on, seconds, said, progress, play, stop } = useSound(request, onProblem)
   const visible = useVisible(place)
   const still = useStill()
   const [prepared, setPrepared] = useState<Prepared>()
@@ -38,6 +42,12 @@ export function Preview({ request, sound, onProblem }: Props) {
       fail() // not worth losing the form for
     }
   }, [clip, key, soundSeconds])
+
+  // The drawing knows the fields, but not the boxes of the form: minutes, where it counts seconds.
+  const inOwnWords = ({ field, message }: Problem) => {
+    const own = check(request, options)
+    return own?.field === field ? own.message : message
+  }
 
   const heard = seconds !== undefined
   const started = useRef<number>(undefined)
@@ -66,12 +76,15 @@ export function Preview({ request, sound, onProblem }: Props) {
           <iframe onLoad={onLoad} src={DRAW_URL} title="Preview" tabIndex={-1} className={styles.frame} style={{ pointerEvents: "none" }} />
         )}
         {failed && <Failed retry={retry} picture={picture} />}
-        {!failed && prepared && "error" in prepared && <p className={styles.cover}>{prepared.error.message}</p>}
+        {!failed && prepared && "error" in prepared && <p className={styles.cover}>{inOwnWords(prepared.error)}</p>}
       </div>
       {sound && (
         <div className={styles.sound}>
           <Action className="max-[899px]:w-full max-[899px]:px-s2" onClick={on ? stop : play}>{on ? "Stop" : "Play with sound"}</Action>
-          <p role="status" className={styles.said}>{said}</p>
+          <div className={styles.waiting}>
+            <p role="status" className={styles.said}>{said}</p>
+            {progress !== undefined && <ProgressBar size="s" label={null} aria-label="Getting the sound ready" value={progress * 100} />}
+          </div>
         </div>
       )}
       <audio ref={audio} {...events} />

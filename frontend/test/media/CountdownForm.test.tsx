@@ -45,7 +45,7 @@ const make = async () => {
 }
 const field = (name: string) => within(document.querySelector<HTMLElement>(`[data-field="${name}"]`)!)
 const live = () => screen.queryByRole("button", { name: "Show it live" })
-const RANGE = "Between 5 seconds and 60 minutes."
+const RANGE = "Make it between 5 seconds and 60 minutes."
 
 describe("a length", () => {
   it("is what a new device starts with", async () => {
@@ -150,7 +150,7 @@ describe("to a time", () => {
     type("Counts down to", "19:30")
     type("Starts", minutes)
     expect(await make()).toBeUndefined()
-    expect(field("details.seconds").getByRole("alert").textContent).toBe("Between 1 and 60 minutes.")
+    expect(field("details.seconds").getByRole("alert").textContent).toBe("Type a whole number of minutes, from 1 to 60.")
   })
 
   it("can be shown live once there is a time, whatever else is wrong", async () => {

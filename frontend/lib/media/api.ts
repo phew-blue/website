@@ -148,5 +148,13 @@ export const api = {
   estimate: (req: FormRequest, signal?: AbortSignal) =>
     ask<Estimate>("/estimate", { bytes: "number", seconds: "number", warn: "boolean", fits: "boolean" }, post(req), signal),
 
+  /** How much of the sound at soundUrl(req) is made, from 0 to 1. Null if it is there at once. Asking doesn't start it. */
+  soundProgress: async (req: JobRequest, signal: AbortSignal): Promise<number | null> => {
+    const { body } = await send(`/sound/progress?spec=${soundSpec(req)}`, { method: "GET" }, signal)
+    const { progress } = (body ?? {}) as { progress?: unknown }
+    if (progress !== null && typeof progress !== "number") throw down()
+    return progress
+  },
+
   library: () => ask<Library>("/library", { groups: "array" }),
 }

@@ -105,18 +105,18 @@ describe("check", () => {
 
   it("says one minute in the singular", () => {
     const one = { ...options, limits: { ...options.limits, countdownSeconds: [5, 60] as [number, number] } }
-    expect(check(countdown({ seconds: 4 }), one)?.message).toBe("Between 5 seconds and 1 minute.")
+    expect(check(countdown({ seconds: 4 }), one)?.message).toBe("Make it between 5 seconds and 1 minute.")
   })
 
   it("takes its limits from the options", () => {
     const tighter = { ...options, limits: { ...options.limits, clockSeconds: [10, 20] as [number, number] } }
     expect(check(clock({ seconds: 30 }), tighter)).toEqual({ field: "details.seconds", message: "Between 10 and 20 seconds." })
-    expect(check(countdown({ seconds: 4 }), options)?.message).toBe("Between 5 seconds and 60 minutes.")
+    expect(check(countdown({ seconds: 4 }), options)?.message).toBe("Make it between 5 seconds and 60 minutes.")
     // The box for that one takes whole minutes.
     const before = { mode: "time", until: "19:30", seconds: 0 } as const
-    expect(check(countdown(before), options)?.message).toBe("Between 1 and 60 minutes.")
+    expect(check(countdown(before), options)?.message).toBe("Type a whole number of minutes, from 1 to 60.")
     const other = { ...options, limits: { ...options.limits, countdownSeconds: [90, 630] as [number, number] } }
-    expect(check(countdown(before), other)?.message).toBe("Between 2 and 10 minutes.")
+    expect(check(countdown(before), other)?.message).toBe("Type a whole number of minutes, from 2 to 10.")
   })
 
   it("wants a timecode with frames the rate has", () => {

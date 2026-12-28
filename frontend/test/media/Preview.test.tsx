@@ -127,6 +127,15 @@ describe("the picture", () => {
     expect(screen.queryByText("Type the timecode like 10:00:00:00.")).toBeNull()
     expect(browser.animating()).toBe(true)
   })
+
+  it("says it in the page's own words where it has some, as the drawing doesn't know what the boxes are", async () => {
+    const { change } = await open()
+    await browser.load()
+    browser.clip.prepare.mockReturnValue({ error: { field: "details.seconds", message: "This has to be a whole number from 5 to 3600." } })
+    change({ kind: "countdown", details: { mode: "time", seconds: 0, until: "19:30" }, output: evs })
+    expect(screen.getByText("Type a whole number of minutes, from 1 to 60.")).toBeTruthy()
+    expect(screen.queryByText(/3600/)).toBeNull()
+  })
 })
 
 describe("a picture that doesn't load", () => {
@@ -309,6 +318,78 @@ describe("the sound", () => {
     expect(document.activeElement).toBe(screen.getByLabelText("Name"))
     // Said at the field, and only there.
     expect(screen.queryByText("Type a name first.")).toBeNull()
+  })
+
+  describe("while a new name is spoken", () => {
+    const asks = () => service.fetch.mock.calls.map(([url]) => url).filter((url) => url.includes("/sound/progress"))
+    const bar = () => screen.queryByRole("progressbar")?.getAttribute("aria-valuenow") ?? null
+    const second = async () => {
+      await act(() => vi.advanceTimersByTimeAsync(1000))
+      await settled()
+    }
+    /** What the service answers, for exactly the sound that is played. */
+    const answers = (reply: (typeof service.replies)[string]) => {
+      const spec = browser.sound.played.at(-1)!.split("?")[1]
+      service.replies[`GET /sound/progress?${spec}`] = reply
+    }
+
+    it("shows how far it is, asked once a second, until it is heard", async () => {
+      await open()
+      fireEvent.click(button("Play with sound"))
+      expect([asks(), bar()]).toEqual([[], null])
+      answers({ progress: 0 })
+      await second()
+      expect(bar()).toBe("0")
+      answers({ progress: 0.25 })
+      await second()
+      expect([asks().length, bar()]).toEqual([2, "25"])
+      expect(screen.getByText(GETTING)).toBeTruthy()
+      browser.sound.starts(17.5)
+      expect(bar()).toBeNull()
+      await second()
+      expect(asks()).toHaveLength(2)
+    })
+
+    it("never asks again before it has an answer", async () => {
+      await open()
+      fireEvent.click(button("Play with sound"))
+      answers("never")
+      await second()
+      await second()
+      expect(asks()).toHaveLength(1)
+    })
+
+    it.each([
+      ["a sound that is there at once", { progress: null }], ["a service that can't tell", refuses("No.", { code: "not_found", status: 404 })],
+      ["nonsense", { progress: "half" }], ["no answer", "down" as const],
+    ])("shows no bar for %s, and leaves it at that", async (_, reply) => {
+      await open()
+      fireEvent.click(button("Play with sound"))
+      answers(reply)
+      await second()
+      await second()
+      expect([asks().length, bar()]).toEqual([1, null])
+      expect(screen.getByText(GETTING)).toBeTruthy()
+      expect(button("Stop")).toBeTruthy()
+      expect(screen.queryByText("The video service isn't answering.")).toBeNull()
+    })
+
+    it.each([
+      ["it is stopped", () => fireEvent.click(button("Stop"))],
+      ["it fails", () => browser.sound.fails()],
+    ])("is done with when %s", async (_, end) => {
+      await open()
+      fireEvent.click(button("Play with sound"))
+      answers({ progress: 0.5 })
+      await second()
+      expect(bar()).toBe("50")
+      await end()
+      await second()
+      expect([asks().length, bar()]).toEqual([1, null])
+      // The next one starts from nothing.
+      fireEvent.click(button("Play with sound"))
+      expect(bar()).toBeNull()
+    })
   })
 
   it("says when it didn't load", async () => {

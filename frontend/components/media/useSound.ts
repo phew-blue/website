@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 
-import { soundUrl } from "@/lib/media/api"
+import { api, soundUrl } from "@/lib/media/api"
 import { check } from "@/lib/media/details"
 import type { JobRequest } from "@/lib/media/types"
 import { goToProblem, type Problem } from "./field"
 import { useMedia } from "./MediaShell"
 import { isConnected } from "./useClip"
+
+/** How often to ask how far a sound is that is still being made, in milliseconds. */
+const ASK = 1000
 
 /**
  * The sound of a request, for an audio element with these events. It stops at
@@ -19,6 +22,8 @@ export function useSound(request: JobRequest, onProblem?: (problem: Problem) => 
   /** Its length, once it is heard. */
   const [seconds, setSeconds] = useState<number>()
   const [said, setSaid] = useState("")
+  /** How much of it is made, while that is waited for and the service can tell. */
+  const [progress, setProgress] = useState<number>()
   /** Goes up at each start and stop. What an earlier one still has to say doesn't count. */
   const turn = useRef(0)
 
@@ -58,7 +63,28 @@ export function useSound(request: JobRequest, onProblem?: (problem: Problem) => 
     setSaid("Getting the sound ready. A new name can take half a minute.")
   }
 
-  useEffect(() => stop, [JSON.stringify(request), stop])
+  const key = JSON.stringify(request)
+  useEffect(() => stop, [key, stop])
+
+  const isAwaited = on && seconds === undefined
+  useEffect(() => {
+    if (!isAwaited) return
+    const over = new AbortController()
+    let next: ReturnType<typeof setTimeout>
+    const ask = async () => {
+      // Only a nicety: without an answer the wait is as it was, and what is wrong shows when the sound fails.
+      const made = await api.soundProgress(request, over.signal).catch(() => null)
+      if (over.signal.aborted) return
+      setProgress(made ?? undefined)
+      if (made !== null) next = setTimeout(ask, ASK)
+    }
+    next = setTimeout(ask, ASK)
+    return () => {
+      over.abort()
+      clearTimeout(next)
+      setProgress(undefined)
+    }
+  }, [isAwaited, key])
 
   const events = {
     onPlaying: (e: React.SyntheticEvent<HTMLAudioElement>) => {
@@ -71,5 +97,5 @@ export function useSound(request: JobRequest, onProblem?: (problem: Problem) => 
       if (e.currentTarget.hasAttribute("src")) void failed(turn.current)
     },
   }
-  return { audio, events, on, seconds, said, play, stop }
+  return { audio, events, on, seconds, said, progress, play, stop }
 }
